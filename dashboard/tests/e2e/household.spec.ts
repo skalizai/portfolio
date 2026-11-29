@@ -455,6 +455,15 @@ test.describe.serial("household and family", () => {
     await expect(page.getByRole("region", { name: "Pick family member" })).toContainText("Sana");
   });
 
+  test("a month not run yet opens the Run payroll form for it, not a missing page", async ({ page }) => {
+    await page.goto("/household/payroll/2027-03");
+    await expect(page).toHaveURL(/\/household\/payroll\?month=2027-03/);
+    const run = page.getByRole("region", { name: "Run payroll" });
+    await expect(run.getByText("March 2027 hasn't been prepared yet. Press Run payroll to create it.")).toBeVisible();
+    await expect(run.getByLabel("Month")).toHaveValue("2027-03");
+    await noA11yIssues(page);
+  });
+
   test("a draft payroll can be deleted, from its page or from the history", async ({ page, context }) => {
     await page.goto("/household/payroll");
     await page.getByLabel("Month").fill("2027-05");

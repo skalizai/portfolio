@@ -1,6 +1,6 @@
 import { ArrowLeft, Download, Lock } from "lucide-react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AddLineForm, PayrollLineEditor, RunActions } from "@/components/household/PayrollForms";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,8 @@ export default async function PayrollMonthPage({ params }: { params: Promise<{ m
   const { month } = await params;
   if (!isMonth(month)) notFound();
   const run = await getRun(month);
-  if (!run) notFound();
+  // A month not run yet goes to the Run payroll form with that month filled in.
+  if (!run) redirect(`/household/payroll?month=${month}#run`);
   const employees = await listEmployees();
   const included = new Set(run.lines.map((l) => l.employeeId));
   const missing = employees.filter((e) => !included.has(e.id) && e.status !== "LEFT").map((e) => ({ id: e.id, name: e.fullName }));

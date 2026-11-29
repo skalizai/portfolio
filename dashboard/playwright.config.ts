@@ -4,7 +4,8 @@ import { TEST_ALLOWED_EMAIL, TEST_AUTH_SECRET, TEST_CRON_SECRET, TEST_DB_PORT, T
 export default defineConfig({
   testDir: "tests/e2e",
   workers: 1,
-  use: { baseURL: `http://localhost:${TEST_PORT}` },
+  // Reduced motion: pages render without the rise-in animation, so accessibility scans never catch text mid-fade.
+  use: { baseURL: `http://localhost:${TEST_PORT}`, contextOptions: { reducedMotion: "reduce" } },
   webServer: [
     {
       command: "node tests/e2e/test-db.mjs",

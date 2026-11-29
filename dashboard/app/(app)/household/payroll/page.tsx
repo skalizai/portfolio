@@ -3,16 +3,19 @@ import Link from "next/link";
 import { RunPayrollForm } from "@/components/household/PayrollForms";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { Button } from "@/components/ui/button";
-import { formatPkr, monthOf } from "@/lib/household/money";
+import { formatPkr, isMonth, monthOf } from "@/lib/household/money";
 import { listRuns } from "@/lib/household/payroll";
 
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const STATUS_LABELS = { DRAFT: "Draft", APPROVED: "Approved", PAID: "Paid" } as const;
 
-export default async function PayrollPage() {
+export default async function PayrollPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const runs = await listRuns();
   const thisMonth = monthOf(new Date());
+  const asked = (await searchParams).month;
+  // Sent here for a month that hasn't been run yet, such as from "November payroll isn't prepared yet".
+  const pending = asked && isMonth(asked) && !runs.some((r) => r.month === asked) ? asked : null;
 
   return (
     <>
@@ -34,9 +37,14 @@ export default async function PayrollPage() {
         <h2 id="run" className="text-lg font-semibold">
           Run payroll
         </h2>
+        {pending && (
+          <p role="status" className="mt-2 rounded-xl border border-line-strong bg-bg/60 px-4 py-3 text-sm">
+            {monthFormat.format(new Date(`${pending}-01T00:00:00Z`))} hasn&apos;t been prepared yet. Press Run payroll to create it.
+          </p>
+        )}
         <p className="mt-1 text-sm text-dim">Every active employee is filled in with their basic and allowances, and that month&apos;s advance repayments are deducted.</p>
         <div className="mt-4">
-          <RunPayrollForm defaultMonth={runs.some((r) => r.month === thisMonth) ? "" : thisMonth} />
+          <RunPayrollForm defaultMonth={pending ?? (runs.some((r) => r.month === thisMonth) ? "" : thisMonth)} />
         </div>
       </section>
 
