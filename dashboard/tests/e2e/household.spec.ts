@@ -451,6 +451,16 @@ test.describe.serial("household and family", () => {
     await expect(sentTo.locator('optgroup[label="Family"] option')).toContainText(["Sana Alizai"]);
     await expect(page.getByRole("region", { name: "Recipients" })).not.toContainText("Wife ·");
 
+    // You send the money, so your own page counts what went to her too.
+    await page.goto("/household/family");
+    await page.getByRole("navigation", { name: "Add someone" }).getByRole("link", { name: "Add yourself" }).click();
+    await page.getByLabel("Full name").fill("Sohail Test");
+    await page.getByRole("button", { name: "Add to family" }).click();
+    const mine = page.getByRole("region", { name: /^Money you sent home in/ });
+    await expect(mine.getByRole("list", { name: "Sent to" })).toContainText("Sana Alizai");
+    await expect(mine).toContainText(/[1-9]\d* transfers?/);
+    await noA11yIssues(page);
+
     await page.goto("/");
     await expect(page.getByRole("region", { name: "Pick family member" })).toContainText("Sana");
   });

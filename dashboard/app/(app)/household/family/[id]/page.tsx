@@ -30,9 +30,24 @@ export default async function FamilyMemberPage({ params }: { params: Promise<{ i
   const age = ageOn(member.dateOfBirth);
   const birthday = daysToBirthday(member.dateOfBirth);
   const year = new Date().getUTCFullYear();
-  const sentThisYear = member.recipient
-    ? await db().remittance.findMany({ where: { recipientId: member.recipient.id, deletedAt: null, date: { gte: new Date(Date.UTC(year, 0, 1)) } }, select: { amountAed: true, amountPkr: true } })
-    : [];
+  // You are the one sending, so your page counts every transfer; anyone else's counts what they received.
+  const isSelf = member.relationship === "SELF";
+  const sentThisYear =
+    member.recipient || isSelf
+      ? await db().remittance.findMany({
+          where: { ...(isSelf ? {} : { recipientId: member.recipient!.id }), deletedAt: null, date: { gte: new Date(Date.UTC(year, 0, 1)) } },
+          select: { amountAed: true, amountPkr: true, recipientId: true, recipient: { select: { name: true } } },
+        })
+      : [];
+  const byRecipient = [...Map.groupBy(sentThisYear, (r) => r.recipientId).entries()]
+    .map(([recipientId, rows]) => ({
+      id: recipientId,
+      name: recipientId === member.recipient?.id ? "Your own account" : (rows[0]?.recipient.name ?? ""),
+      aed: sum(rows.map((r) => r.amountAed)),
+      count: rows.length,
+    }))
+    .sort((a, b) => b.aed.comparedTo(a.aed));
+  const showMoney = isSelf || (member.recipient && !member.recipient.deletedAt);
 
   return (
     <>
@@ -72,21 +87,33 @@ export default async function FamilyMemberPage({ params }: { params: Promise<{ i
         </div>
 
         <aside className="min-w-0 space-y-5">
-          {member.recipient && !member.recipient.deletedAt && (
+          {showMoney && (
             <section aria-labelledby="money-sent" className="rounded-[1.5rem] border border-line bg-surface p-5">
               <h2 id="money-sent" className="font-semibold">
-                Money sent in {year}
+                {isSelf ? `Money you sent home in ${year}` : `Money sent in ${year}`}
               </h2>
               <p className="mt-2 font-display text-2xl font-semibold">{formatAed(sum(sentThisYear.map((r) => r.amountAed)))}</p>
               <p className="text-sm text-dim">
                 {formatPkr(sum(sentThisYear.map((r) => r.amountPkr)))} received · {sentThisYear.length} {sentThisYear.length === 1 ? "transfer" : "transfers"}
               </p>
+              {isSelf && byRecipient.length > 0 && (
+                <ul aria-label="Sent to" className="mt-3 space-y-1 text-sm">
+                  {byRecipient.map((r) => (
+                    <li key={r.id} className="flex justify-between gap-3">
+                      <span className="min-w-0 truncate">{r.name}</span>
+                      <span className="shrink-0 tabular-nums">
+                        {formatAed(r.aed)} <span className="text-dim">· {r.count}</span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <div className="mt-3 flex flex-wrap gap-2 text-sm">
-                <Link href={`/household/remittances?send=${member.recipient.id}#new-transfer`} className="inline-flex items-center gap-1 rounded-full border border-line-strong px-3 py-1.5 hover:bg-surface-2">
+                <Link href={member.recipient && !member.recipient.deletedAt ? `/household/remittances?send=${member.recipient.id}#new-transfer` : "/household/remittances#new-transfer"} className="inline-flex items-center gap-1 rounded-full border border-line-strong px-3 py-1.5 hover:bg-surface-2">
                   <Send aria-hidden className="size-4" /> Send money
                 </Link>
-                <Link href={`/household/remittances?recipientId=${member.recipient.id}`} className="inline-flex items-center rounded-full border border-line-strong px-3 py-1.5 hover:bg-surface-2">
-                  See transfers <span className="sr-only">to {member.fullName}</span>
+                <Link href={isSelf ? "/household/remittances" : `/household/remittances?recipientId=${member.recipient!.id}`} className="inline-flex items-center rounded-full border border-line-strong px-3 py-1.5 hover:bg-surface-2">
+                  {isSelf ? "See all transfers" : <>See transfers <span className="sr-only">to {member.fullName}</span></>}
                 </Link>
               </div>
             </section>
