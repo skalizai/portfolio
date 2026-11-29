@@ -28,7 +28,7 @@ test.describe.serial("household and family", () => {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Household", exact: true }).click();
     await expect(page).toHaveURL(/\/household$/);
     const tabs = page.getByRole("navigation", { name: "Household & Family" });
-    for (const name of ["Overview", "Family", "Employees", "Advances", "Payroll", "Payslips", "Remittances", "Expenses", "Settings"]) {
+    for (const name of ["Overview", "Family", "Employees", "Advances", "Payroll", "Payslips", "Remittances", "Expenses", "Assets", "Settings"]) {
       await expect(tabs.getByRole("link", { name })).toBeVisible();
     }
     await expect(tabs.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
@@ -463,6 +463,43 @@ test.describe.serial("household and family", () => {
 
     await page.goto("/");
     await expect(page.getByRole("region", { name: "Pick family member" })).toContainText("Sana");
+  });
+
+  test("assets are listed by type with their worth in AED, edited and removed", async ({ page }) => {
+    await page.setViewportSize({ width: 380, height: 900 });
+    await page.goto("/household/assets");
+    const add = page.getByRole("region", { name: "Add an asset" });
+    await add.getByLabel("What is it").fill("Home in Lahore");
+    await add.getByLabel("Type").selectOption("PROPERTY");
+    await add.getByLabel("Worth today").fill("7500000");
+    await add.getByLabel("Currency").selectOption("PKR");
+    await add.getByLabel("Where it is").fill("DHA Lahore");
+    await add.getByRole("button", { name: "Add asset" }).click();
+    await expect(add.getByRole("status")).toHaveText("Asset added.");
+
+    await add.getByLabel("What is it").fill("Rolex Submariner");
+    await add.getByLabel("Type").selectOption("JEWELLERY");
+    await add.getByLabel("Worth today").fill("40000");
+    await add.getByRole("button", { name: "Add asset" }).click();
+
+    const watches = page.getByRole("region", { name: /^Watch or jewellery/ });
+    await expect(watches.getByRole("listitem")).toContainText("Rolex Submariner");
+    await expect(watches).toContainText("AED 40,000.00");
+    await expect(page.getByRole("region", { name: /^Home or land/ }).getByRole("listitem")).toContainText(/DHA Lahore/);
+    await expect(page.locator("main dl")).toContainText("Assets2");
+    await noA11yIssues(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+
+    await watches.getByRole("link", { name: "Edit Rolex Submariner" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Edit Rolex Submariner" })).toBeVisible();
+    await page.getByLabel("Worth today").fill("42000");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page).toHaveURL(/\/household\/assets$/);
+    await expect(watches).toContainText("AED 42,000.00");
+
+    page.once("dialog", (d) => d.accept());
+    await watches.getByRole("button", { name: "Remove Rolex Submariner" }).click();
+    await expect(watches).toHaveCount(0);
   });
 
   test("a month not run yet opens the Run payroll form for it, not a missing page", async ({ page }) => {

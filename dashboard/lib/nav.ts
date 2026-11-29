@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Heart, BriefcaseBusiness, FileText, HandCoins, Landmark, LayoutDashboard, PieChart, Receipt, ScrollText, Send, Settings, UserRound, Users, Wallet } from "lucide-react";
+import { ArrowLeftRight, Gem, Heart, BriefcaseBusiness, FileText, HandCoins, Landmark, LayoutDashboard, PieChart, Receipt, ScrollText, Send, Settings, UserRound, Users, Wallet } from "lucide-react";
 
 /** Every section of the dashboard, used by the Career menu and the Home page. */
 export const DASHBOARD_LINKS = [
@@ -26,5 +26,6 @@ export const HOUSEHOLD_LINKS = [
   { href: "/household/payslips", label: "Payslips", icon: FileText },
   { href: "/household/remittances", label: "Remittances", icon: Send },
   { href: "/household/expenses", label: "Expenses", icon: Receipt },
+  { href: "/household/assets", label: "Assets", icon: Gem },
   { href: "/household/settings", label: "Settings", icon: Settings },
 ];

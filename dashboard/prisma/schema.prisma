@@ -794,7 +794,33 @@ model FamilyMember {
   documents        FamilyDocument[]
   bankAccounts     BankAccount[]
   recipient        Recipient?
+  assets           Asset[]
 
+  @@schema("household")
+}
+
+/// Things the family owns: a home, a car, a watch. The value is today's estimate, in AED or PKR.
+model Asset {
+  id            String        @id @default(cuid())
+  name          String
+  /// PROPERTY, VEHICLE, JEWELLERY, ELECTRONICS or OTHER.
+  category      String        @default("OTHER")
+  currency      String        @default("AED")
+  value         Decimal?      @db.Decimal(18, 2)
+  purchasePrice Decimal?      @db.Decimal(18, 2)
+  purchaseDate  DateTime?     @db.Date
+  location      String        @default("")
+  ownerId       String?
+  owner         FamilyMember? @relation(fields: [ownerId], references: [id], onDelete: SetNull)
+  notes         String        @default("")
+  /// A photo, or a copy of the deed, registration or receipt.
+  fileId        String?
+  isDemo        Boolean       @default(false)
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([ownerId])
   @@schema("household")
 }
 

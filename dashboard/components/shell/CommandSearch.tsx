@@ -13,6 +13,7 @@ const PLACES: Place[] = [
   { href: "/household/family/new", label: "Add a family member", words: "new wife child son daughter" },
   { href: "/household/remittances#new-transfer", label: "Send money home", words: "remittance transfer send pakistan rupees" },
   { href: "/household/expenses", label: "Add an expense", words: "expense spend bill receipt groceries" },
+  { href: "/household/assets", label: "Assets", words: "assets home house car watch gold property worth own" },
   { href: "/household/payroll", label: "Payroll", words: "salary staff pay run" },
   { href: "/household/employees", label: "Employees", words: "staff driver maid nanny" },
   { href: "/household/advances", label: "Advances", words: "loan advance owed" },
