@@ -21,6 +21,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: "Helvetica-Bold", fontSize: 13, lineHeight: 1.2, textAlign: "right" },
   small: { fontSize: 8, color: dim },
   people: { flexDirection: "row", gap: 12, marginTop: 10 },
+  preview: { marginTop: 10, padding: 8, borderWidth: 1.5, borderColor: ink, borderStyle: "dashed", borderRadius: 4 },
   person: { flex: 1, borderWidth: 1, borderColor: rule, borderRadius: 4, padding: 8 },
   label: { fontSize: 7, color: dim, textTransform: "uppercase", letterSpacing: 0.5 },
   personName: { fontFamily: "Helvetica-Bold", fontSize: 11, marginTop: 2 },
@@ -108,10 +109,21 @@ export function renderPayrollReportPdf(report: PayrollReport): Promise<Buffer> {
             <Text style={[styles.subtitle, styles.right]}>
               {report.payment
                 ? `Paid ${longDate(report.payment.date)} by ${report.payment.method.toLowerCase()}${report.payment.reference ? ` · ref ${printable(report.payment.reference)}` : ""}`
-                : `${report.status}, not paid yet`}
+                : report.status === "Preview"
+                  ? "Preview, payroll not run yet"
+                  : `${report.status}, not paid yet`}
             </Text>
           </View>
         </View>
+
+        {report.status === "Preview" ? (
+          <View style={styles.preview}>
+            <Text style={{ fontFamily: "Helvetica-Bold" }}>PREVIEW: not for handing out salaries</Text>
+            <Text>
+              Worked out from current pay, allowances and this month&apos;s advance repayments. Overtime, bonuses, unpaid days and other deductions are added after you run payroll.
+            </Text>
+          </View>
+        ) : null}
 
         <View style={styles.people}>
           <View style={styles.person}>

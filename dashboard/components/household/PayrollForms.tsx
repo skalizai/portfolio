@@ -1,6 +1,6 @@
 "use client";
 
-import { Mail, Plus, Trash2 } from "lucide-react";
+import { FileText, Mail, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,10 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState(() => new Set(employees.map((e) => e.id)));
+  const [month, setMonth] = useState(defaultMonth);
   const allChosen = chosen.size === employees.length;
+  const chosenIds = employees.filter((e) => chosen.has(e.id)).map((e) => e.id);
+  const previewUrl = `/api/household/payroll/report/preview?month=${encodeURIComponent(month)}&ids=${chosenIds.join(",")}`;
 
   function toggle(id: string) {
     setChosen((current) => {
@@ -35,15 +38,13 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const month = String(new FormData(event.currentTarget).get("month") ?? "");
     if (chosen.size === 0) {
       setMessage("Choose at least one employee.");
       return;
     }
     setBusy(true);
     setMessage("Preparing…");
-    const employeeIds = employees.filter((e) => chosen.has(e.id)).map((e) => e.id);
-    const error = await send("/api/household/payroll", "POST", { month, employeeIds });
+    const error = await send("/api/household/payroll", "POST", { month, employeeIds: chosenIds });
     setBusy(false);
     if (error) {
       setMessage(error);
@@ -57,7 +58,7 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
     <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
       <label className="block text-sm">
         Month
-        <input className={FIELD} type="month" name="month" required defaultValue={defaultMonth} />
+        <input className={FIELD} type="month" name="month" required value={month} onChange={(e) => setMonth(e.target.value)} />
       </label>
 
       <fieldset className="basis-full">
@@ -98,6 +99,18 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
       <Button type="submit" className="h-11" disabled={busy || chosen.size === 0}>
         Run payroll{employees.length > 0 && !allChosen ? ` for ${chosen.size}` : ""}
       </Button>
+      {month && chosen.size > 0 ? (
+        <Button asChild variant="ghost" className={`h-11 ${OUTLINE}`}>
+          <a href={previewUrl} target="_blank" rel="noopener">
+            <FileText aria-hidden className="size-4" /> Preview report
+          </a>
+        </Button>
+      ) : (
+        <Button type="button" variant="ghost" className={`h-11 ${OUTLINE}`} disabled>
+          <FileText aria-hidden className="size-4" /> Preview report
+        </Button>
+      )}
+      <p className="basis-full text-sm text-dim">Preview report opens the PDF for the ticked staff in a new tab without running anything, so you can check it first.</p>
       <p role="status" className="basis-full text-sm">
         {message}
       </p>

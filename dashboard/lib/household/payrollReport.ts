@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
-import { round2, sum, ZERO } from "@/lib/household/money";
-import { advanceBalance, type Deduction, type Earning } from "@/lib/household/payroll-calc";
+import { type Dec, round2, sum, ZERO } from "@/lib/household/money";
+import { advanceBalance, computeLine, type Deduction, type Earning } from "@/lib/household/payroll-calc";
 import { periodLabel, rupees } from "@/lib/household/payslip";
 import { primaryEmail } from "@/lib/security/email";
 
@@ -22,7 +22,8 @@ export type PayrollReportRow = {
 /** One month's payroll as a report to hand out salaries from, with everyone's pay, deductions and what they still owe. */
 export type PayrollReport = {
   month: string;
-  status: "Draft" | "Approved" | "Paid";
+  /** Preview is a month not run yet, worked out from current pay. */
+  status: "Preview" | "Draft" | "Approved" | "Paid";
   household: { name: string; address: string };
   /** You, and your wife, who hands out the cash. Empty when they aren't in Family. */
   owner: string;
@@ -42,55 +43,140 @@ export async function buildPayrollReport(month: string, now = new Date()): Promi
   });
   if (!run) return null;
 
-  const [settings, family, advances] = await Promise.all([
-    db().householdSettings.findUnique({ where: { id: "default" } }),
-    db().familyMember.findMany({ where: { deletedAt: null, relationship: { in: ["SELF", "WIFE"] } }, select: { fullName: true, relationship: true }, orderBy: { createdAt: "asc" } }),
-    db().advance.findMany({ where: { deletedAt: null, employeeId: { in: run.lines.map((l) => l.employeeId) } }, include: { installments: true } }),
-  ]);
+  const [heading, owed] = await Promise.all([reportHeading(), owedByEmployee(run.lines.map((l) => l.employeeId))]);
 
-  const rows = run.lines.map((line): PayrollReportRow => {
+  const rows = run.lines.map((line) => {
     const deductions = line.deductions as Deduction[];
-    const owed = sum(advances.filter((a) => a.employeeId === line.employeeId).map((a) => advanceBalance(a.amount, a.installments).outstanding));
     // A paid run has already marked this month's repayment as paid; otherwise take it off here.
     const thisMonth = run.status === "PAID" ? ZERO : sum(deductions.filter((d) => d.kind === "ADVANCE").map((d) => d.amount));
-    const pending = owed.minus(thisMonth);
-    return {
-      name: line.employee.fullName,
-      role: line.employee.role,
-      paidBy: line.employee.paymentMethod === "BANK_TRANSFER" ? "Bank transfer" : "Cash",
+    return reportRow({
+      employee: line.employee,
       earnings: [
         { label: "Basic salary", amount: line.basic.toFixed(2) },
         ...(line.allowances as { name: string; amount: string }[]).map((a) => ({ label: a.name, amount: a.amount })),
         ...(line.earnings as Earning[]).map((e) => ({ label: e.label, amount: e.amount })),
       ],
-      deductions: deductions.map((d) => ({ label: d.label, amount: d.amount })),
-      gross: line.gross.toFixed(2),
-      totalDeductions: line.totalDeductions.toFixed(2),
-      net: line.net.toFixed(2),
-      advancePending: round2(pending.lt(0) ? ZERO : pending).toFixed(2),
-    };
+      deductions,
+      gross: line.gross,
+      totalDeductions: line.totalDeductions,
+      net: line.net,
+      pending: (owed.get(line.employeeId) ?? ZERO).minus(thisMonth),
+    });
   });
-
-  const total = (pick: (r: PayrollReportRow) => string, only?: PayrollReportRow["paidBy"]) =>
-    round2(sum(rows.filter((r) => !only || r.paidBy === only).map(pick))).toFixed(2);
 
   return {
     month,
     status: STATUS[run.status],
-    household: { name: settings?.employerName ?? "", address: settings?.address ?? "" },
-    owner: family.find((m) => m.relationship === "SELF")?.fullName ?? "",
-    wife: family.find((m) => m.relationship === "WIFE")?.fullName ?? "",
+    ...heading,
     payment: run.status === "PAID" && run.paidAt ? { date: run.paidAt.toISOString().slice(0, 10), method: run.paidMethod, reference: run.reference } : null,
     generatedAt: now.toISOString(),
     rows,
-    totals: {
-      gross: total((r) => r.gross),
-      deductions: total((r) => r.totalDeductions),
-      net: total((r) => r.net),
-      advancePending: total((r) => r.advancePending),
-      cash: total((r) => r.net, "Cash"),
-      bank: total((r) => r.net, "Bank transfer"),
-    },
+    totals: totalsOf(rows),
+  };
+}
+
+/**
+ * What a month's report would look like if payroll were run now for these staff (or everyone
+ * payable), at their current pay with that month's advance repayments. Nothing is saved, so you can
+ * check it and fix anything before running payroll.
+ */
+export async function buildPreviewReport(month: string, employeeIds?: string[], now = new Date()): Promise<PayrollReport> {
+  const employees = await db().employee.findMany({
+    where: { deletedAt: null, status: { in: ["ACTIVE", "ON_LEAVE"] }, ...(employeeIds ? { id: { in: employeeIds } } : {}) },
+    include: { allowances: true },
+    orderBy: { fullName: "asc" },
+  });
+  const ids = employees.map((e) => e.id);
+  const [heading, owed, installments] = await Promise.all([
+    reportHeading(),
+    owedByEmployee(ids),
+    db().advanceInstallment.findMany({
+      where: { month, status: "DUE", advance: { employeeId: { in: ids }, deletedAt: null } },
+      include: { advance: { select: { employeeId: true, date: true, reason: true } } },
+      orderBy: { advance: { date: "asc" } },
+    }),
+  ]);
+
+  const rows = employees.map((employee) => {
+    const allowances = employee.allowances.map((a) => ({ name: a.name, amount: a.amount.toFixed(2) }));
+    const line = computeLine({
+      basic: employee.basicSalary,
+      allowances,
+      earnings: [],
+      unpaidDays: "0",
+      installments: installments
+        .filter((i) => i.advance.employeeId === employee.id)
+        .map((i) => ({ id: i.id, label: `Advance repayment${i.advance.reason ? ` (${i.advance.reason})` : ""}`, amount: i.amount })),
+      otherDeductions: [],
+    });
+    const thisMonth = sum(line.deductions.filter((d) => d.kind === "ADVANCE").map((d) => d.amount));
+    return reportRow({
+      employee,
+      earnings: [{ label: "Basic salary", amount: employee.basicSalary.toFixed(2) }, ...allowances.map((a) => ({ label: a.name, amount: a.amount }))],
+      deductions: line.deductions,
+      gross: line.gross,
+      totalDeductions: line.totalDeductions,
+      net: line.net,
+      pending: (owed.get(employee.id) ?? ZERO).minus(thisMonth),
+    });
+  });
+
+  return { month, status: "Preview", ...heading, payment: null, generatedAt: now.toISOString(), rows, totals: totalsOf(rows) };
+}
+
+/** The household, you, and your wife, for the top of a report. */
+async function reportHeading(): Promise<Pick<PayrollReport, "household" | "owner" | "wife">> {
+  const [settings, family] = await Promise.all([
+    db().householdSettings.findUnique({ where: { id: "default" } }),
+    db().familyMember.findMany({ where: { deletedAt: null, relationship: { in: ["SELF", "WIFE"] } }, select: { fullName: true, relationship: true }, orderBy: { createdAt: "asc" } }),
+  ]);
+  return {
+    household: { name: settings?.employerName ?? "", address: settings?.address ?? "" },
+    owner: family.find((m) => m.relationship === "SELF")?.fullName ?? "",
+    wife: family.find((m) => m.relationship === "WIFE")?.fullName ?? "",
+  };
+}
+
+/** What each employee still owes on advances, before this month's repayment. */
+async function owedByEmployee(employeeIds: string[]): Promise<Map<string, Dec>> {
+  const advances = await db().advance.findMany({ where: { deletedAt: null, employeeId: { in: employeeIds } }, include: { installments: true } });
+  const owed = new Map<string, Dec>();
+  for (const a of advances) owed.set(a.employeeId, (owed.get(a.employeeId) ?? ZERO).plus(advanceBalance(a.amount, a.installments).outstanding));
+  return owed;
+}
+
+function reportRow(input: {
+  employee: { fullName: string; role: string; paymentMethod: string };
+  earnings: Amount[];
+  deductions: Deduction[];
+  gross: Dec;
+  totalDeductions: Dec;
+  net: Dec;
+  pending: Dec;
+}): PayrollReportRow {
+  return {
+    name: input.employee.fullName,
+    role: input.employee.role,
+    paidBy: input.employee.paymentMethod === "BANK_TRANSFER" ? "Bank transfer" : "Cash",
+    earnings: input.earnings,
+    deductions: input.deductions.map((d) => ({ label: d.label, amount: d.amount })),
+    gross: input.gross.toFixed(2),
+    totalDeductions: input.totalDeductions.toFixed(2),
+    net: input.net.toFixed(2),
+    advancePending: round2(input.pending.lt(0) ? ZERO : input.pending).toFixed(2),
+  };
+}
+
+function totalsOf(rows: PayrollReportRow[]): PayrollReport["totals"] {
+  const total = (pick: (r: PayrollReportRow) => string, only?: PayrollReportRow["paidBy"]) =>
+    round2(sum(rows.filter((r) => !only || r.paidBy === only).map(pick))).toFixed(2);
+  return {
+    gross: total((r) => r.gross),
+    deductions: total((r) => r.totalDeductions),
+    net: total((r) => r.net),
+    advancePending: total((r) => r.advancePending),
+    cash: total((r) => r.net, "Cash"),
+    bank: total((r) => r.net, "Bank transfer"),
   };
 }
 

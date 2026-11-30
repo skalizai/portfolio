@@ -272,3 +272,34 @@ describe("payroll report", () => {
     expect(await report.emailPayrollReport("2026-11", async () => false)).toMatchObject({ ok: false, status: 502 });
   });
 });
+
+describe("payroll report preview", () => {
+  beforeEach(async () => {
+    await pg.exec('TRUNCATE "household"."FamilyMember" CASCADE');
+  });
+
+  it("shows a month before it's run, for only the ticked staff, and saves nothing", async () => {
+    const { buildPreviewReport } = await import("@/lib/household/payrollReport");
+    await db().familyMember.create({ data: { fullName: "Wife Test", relationship: "WIFE" } });
+    const shazia = await addEmployee("Shazia", "35000");
+    await addEmployee("Aslam", "40000");
+    await advances.createAdvance({ employeeId: shazia.id, date: "2026-11-05", amount: "20000", reason: "Medical", plan: "FIXED_MONTHLY", perMonth: "5000" });
+
+    const everyone = await buildPreviewReport("2026-11");
+    expect(everyone.status).toBe("Preview");
+    expect(everyone.wife).toBe("Wife Test");
+    expect(everyone.rows.map((r) => r.name)).toEqual(["Aslam", "Shazia"]);
+    expect(everyone.totals.net).toBe("76000.00");
+
+    const onlyShazia = await buildPreviewReport("2026-11", [shazia.id]);
+    expect(onlyShazia.rows).toHaveLength(1);
+    expect(onlyShazia.rows[0]).toMatchObject({ net: "33000.00", deductions: [{ label: "Advance repayment (Medical)", amount: "5000.00" }], advancePending: "15000.00" });
+
+    // Matches what running payroll for real then gives.
+    await payroll.prepareRun("2026-11", { employeeIds: [shazia.id] });
+    const { buildPayrollReport } = await import("@/lib/household/payrollReport");
+    const real = (await buildPayrollReport("2026-11"))!;
+    expect(real.rows).toEqual(onlyShazia.rows);
+    expect(await db().payrollRun.count()).toBe(1);
+  });
+});
