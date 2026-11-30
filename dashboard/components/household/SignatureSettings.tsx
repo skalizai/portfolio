@@ -3,8 +3,31 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { cleanSignature } from "@/lib/household/signature";
 
 const OUTLINE = "border border-line-strong";
+// Big enough to stay sharp on the PDF, small enough to keep the stored file light.
+const MAX_SIDE = 1200;
+
+/** A photo of a signature, with the paper removed and cropped to the ink, as a PNG. */
+async function cleanPhoto(file: File): Promise<Blob | "no-ink" | null> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
+  const source = document.createElement("canvas");
+  source.width = width;
+  source.height = height;
+  const context = source.getContext("2d");
+  if (!context) return null;
+  context.drawImage(bitmap, 0, 0, width, height);
+  const cleaned = cleanSignature(context.getImageData(0, 0, width, height).data, width, height);
+  if (!cleaned) return "no-ink";
+  const result = document.createElement("canvas");
+  result.width = cleaned.width;
+  result.height = cleaned.height;
+  result.getContext("2d")?.putImageData(new ImageData(new Uint8ClampedArray(cleaned.pixels), cleaned.width, cleaned.height), 0, 0);
+  return new Promise((resolve) => result.toBlob(resolve, "image/png"));
+}
 
 async function upload(file: Blob, name: string): Promise<string | null> {
   const form = new FormData();
@@ -83,8 +106,15 @@ export function SignatureSettings({ currentFileId }: { currentFileId: string | n
     event.target.value = "";
     if (!file) return;
     setBusy(true);
+    setMessage("Cleaning up the photo…");
+    const cleaned = await cleanPhoto(file).catch(() => null);
+    if (cleaned === "no-ink") {
+      await done("Couldn't find a signature in that photo. Try a clearer photo of dark ink on plain paper.");
+      return;
+    }
     setMessage("Saving…");
-    await done(await upload(file, file.name));
+    // If the browser can't read the photo, the original is saved as it is.
+    await done(cleaned ? await upload(cleaned, "signature.png") : await upload(file, file.name));
   }
 
   async function remove() {
@@ -133,7 +163,7 @@ export function SignatureSettings({ currentFileId }: { currentFileId: string | n
 
       <div className="flex flex-wrap items-center gap-2">
         <label className={`inline-flex h-11 cursor-pointer items-center rounded-md px-4 text-sm ${OUTLINE}`}>
-          Or upload a photo (PNG or JPEG)
+          Or upload a photo (PNG or JPEG). The paper is removed automatically
           <input type="file" accept="image/png,image/jpeg" className="sr-only" onChange={savePhoto} disabled={busy} />
         </label>
         {currentFileId && (

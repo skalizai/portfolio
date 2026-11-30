@@ -352,3 +352,23 @@ describe("test runs and your signature", () => {
     expect((await buildPreviewReport("2026-11")).signature).toBeNull();
   });
 });
+
+describe("cleaning a signature photo", () => {
+  it("removes the paper, keeps the ink and crops to it", async () => {
+    const { cleanSignature } = await import("@/lib/household/signature");
+    // 10x10 pale-blue paper with a dark blue 2x3 stroke at (4,3).
+    const width = 10, height = 10;
+    const pixels = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < width * height; i++) pixels.set([240, 245, 252, 255], i * 4);
+    for (let y = 3; y < 6; y++) for (let x = 4; x < 6; x++) pixels.set([40, 90, 180, 255], (y * width + x) * 4);
+    const out = cleanSignature(pixels, width, height)!;
+    expect(out.width).toBeLessThan(width);
+    expect(out.height).toBeLessThan(height);
+    const alphas = Array.from({ length: out.width * out.height }, (_, i) => out.pixels[i * 4 + 3]);
+    expect(alphas.filter((a) => a === 255)).toHaveLength(6);
+    expect(alphas.filter((a) => a === 0).length).toBe(alphas.length - 6);
+    // Plain paper has no signature in it.
+    const blank = new Uint8ClampedArray(width * height * 4).fill(250);
+    expect(cleanSignature(blank, width, height)).toBeNull();
+  });
+});

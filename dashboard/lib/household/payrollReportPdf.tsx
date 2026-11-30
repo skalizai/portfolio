@@ -39,13 +39,15 @@ const styles = StyleSheet.create({
   subtotal: { flexDirection: "row", justifyContent: "space-between", marginTop: 2, paddingTop: 2, borderTopWidth: 0.5, borderTopColor: rule, fontFamily: "Helvetica-Bold" },
   net: { fontFamily: "Helvetica-Bold", fontSize: 10, textAlign: "right" },
   signatures: { flexDirection: "row", gap: 40, marginTop: 14 },
-  signArea: { height: 46, justifyContent: "flex-end", paddingBottom: 2 },
-  signImage: { maxHeight: 44, maxWidth: 180, objectFit: "contain", objectPosition: "left bottom" },
+  signArea: { height: 62, justifyContent: "flex-end", paddingBottom: 2 },
+  signImage: { maxHeight: 60, maxWidth: 200, objectFit: "contain", objectPosition: "left bottom" },
   signature: { borderTopWidth: 1, borderTopColor: ink, paddingTop: 4 },
   footer: { position: "absolute", bottom: 20, left: 32, right: 32, fontSize: 7, color: dim },
   signHere: { marginTop: 18, borderBottomWidth: 0.75, borderBottomColor: dim },
 });
 
+// Dubai time, where you are, so a report made late in the evening has the right date.
+const signedFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Dubai" });
 const generatedFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" });
 
 function Items({ rows, total, totalLabel, empty }: { rows: { label: string; amount: string }[]; total: string; totalLabel: string; empty?: string }) {
@@ -204,7 +206,7 @@ export function renderPayrollReportPdf(report: PayrollReport): Promise<Buffer> {
             </View>
             <View style={styles.signature}>
               <Text>Checked by{report.owner ? ` ${printable(report.owner)}` : ""}</Text>
-              <Text style={styles.small}>{report.signature ? `Signed digitally · ${longDate(report.generatedAt)}` : "Date:"}</Text>
+              <Text style={styles.small}>{report.signature ? `Date: ${signedFormat.format(new Date(report.generatedAt))} · signed digitally` : "Date:"}</Text>
             </View>
           </View>
         </View>
