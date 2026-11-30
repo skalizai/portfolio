@@ -153,11 +153,15 @@ describe("payroll runs", () => {
     expect(await db().payslip.count()).toBe(0);
   });
 
-  it("won't approve a run where deductions exceed pay", async () => {
+  it("caps an advance at the pay, but won't approve when typed-in deductions exceed it", async () => {
     const shazia = await addEmployee("Shazia", "10000");
     await advances.createAdvance({ employeeId: shazia.id, date: "2026-11-05", amount: "50000", reason: "", plan: "ONE_TIME" });
     await payroll.prepareRun("2026-11");
     const run = (await payroll.getRun("2026-11"))!;
+    expect(run.lines[0]!.net.toFixed(2)).toBe("0.00");
+    expect(run.lines[0]!.totalDeductions.toFixed(2)).toBe("13000.00");
+
+    await payroll.updateLine(run.lines[0]!.id, { earnings: [], unpaidDays: "0", otherDeductions: [{ label: "Broken phone", amount: "20000" }] });
     expect(await payroll.approveRun(run.id)).toMatchObject({ ok: false, error: expect.stringContaining("more than their pay") });
   });
 });
@@ -370,5 +374,42 @@ describe("cleaning a signature photo", () => {
     // Plain paper has no signature in it.
     const blank = new Uint8ClampedArray(width * height * 4).fill(250);
     expect(cleanSignature(blank, width, height)).toBeNull();
+  });
+});
+
+describe("repayments larger than the pay", () => {
+  it("never pays below zero, and carries what doesn't fit to next month", async () => {
+    const mazhar = await db().employee.create({ data: { fullName: "Mazhar", role: "Driver", joiningDate: new Date("2024-01-01T00:00:00Z"), basicSalary: "28000" } });
+    await addEmployee("Shazia", "35000");
+    await advances.createAdvance({ employeeId: mazhar.id, date: "2026-11-01", amount: "20000", reason: "For Engagement", plan: "ONE_TIME" });
+    await advances.createAdvance({ employeeId: mazhar.id, date: "2026-11-01", amount: "28000", reason: "Marriage Advance", plan: "ONE_TIME" });
+    const due = await db().advanceInstallment.findMany({ where: { advance: { employeeId: mazhar.id } } });
+    const month = due[0]!.month;
+
+    const run = await payroll.prepareRun(month);
+    if (!run.ok) throw new Error(run.error);
+    const prepared = (await payroll.getRun(month))!;
+    const line = prepared.lines.find((l) => l.employee.fullName === "Mazhar")!;
+    expect(line.net.toFixed(2)).toBe("0.00");
+    expect(line.totalDeductions.toFixed(2)).toBe("28000.00");
+    expect(prepared.totalNet.toFixed(2)).toBe("38000.00");
+    const labels = (line.deductions as { label: string; amount: string }[]).map((d) => `${d.label}=${d.amount}`);
+    expect(labels).toHaveLength(2);
+    expect(labels.join(" | ")).toContain("rest next month");
+
+    const { buildPayrollReport } = await import("@/lib/household/payrollReport");
+    expect((await buildPayrollReport(month))!.rows.find((r) => r.name === "Mazhar")!.advancePending).toBe("20000.00");
+
+    expect((await payroll.approveRun(run.id)).ok).toBe(true);
+    expect((await payroll.payRun(run.id, { paidAt: `${month}-28`, method: "Cash", reference: "" })).ok).toBe(true);
+
+    const after = await db().advanceInstallment.findMany({ where: { advance: { employeeId: mazhar.id } }, orderBy: [{ month: "asc" }, { status: "asc" }] });
+    const paid = after.filter((i) => i.status === "PAID");
+    const next = after.filter((i) => i.status === "DUE");
+    expect(paid.reduce((t, i) => t + Number(i.amount), 0)).toBe(28000);
+    expect(next.reduce((t, i) => t + Number(i.amount), 0)).toBe(20000);
+    expect(new Set(next.map((i) => i.month))).toEqual(new Set([(await import("@/lib/household/money")).addMonths(month, 1)]));
+    // Nothing is lost: what's repaid plus what's still due is everything he borrowed.
+    expect(after.reduce((t, i) => t + Number(i.amount), 0)).toBe(48000);
   });
 });

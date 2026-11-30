@@ -2,8 +2,8 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import type { Prisma } from "@/lib/generated/prisma/client";
 import { audit } from "@/lib/household/audit";
-import { D, isMonth, mask, round2, sum } from "@/lib/household/money";
-import { advanceBalance, computeLine, type Deduction, type Earning } from "@/lib/household/payroll-calc";
+import { addMonths, D, isMonth, mask, round2, sum } from "@/lib/household/money";
+import { advanceBalance, computeLine, type Deduction, type Earning, installmentShortfalls } from "@/lib/household/payroll-calc";
 
 type Tx = Parameters<Parameters<ReturnType<typeof db>["$transaction"]>[0]>[0];
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string; status: number };
@@ -212,8 +212,19 @@ export async function approveRun(runId: string): Promise<Result> {
   });
 }
 
+/** Adds an unpaid part of a repayment to the advance's installment due in `month`, creating one if needed. */
+async function carryToMonth(tx: Tx, advanceId: string, month: string, amount: Prisma.Decimal, from: string) {
+  const existing = await tx.advanceInstallment.findFirst({ where: { advanceId, month, status: "DUE" } });
+  if (existing) {
+    await tx.advanceInstallment.update({ where: { id: existing.id }, data: { amount: existing.amount.plus(amount), note: [existing.note, `includes ${amount.toFixed(2)} carried from ${from}`].filter(Boolean).join("; ") } });
+  } else {
+    await tx.advanceInstallment.create({ data: { advanceId, month, amount, note: `Carried from ${from}, which the pay didn't cover` } });
+  }
+}
+
 /**
- * Records that an approved run was paid: marks this month's advance repayments as paid, closes any
+ * Records that an approved run was paid: marks this month's advance repayments as paid (moving any
+ * part the pay didn't cover to next month), closes any
  * advance now fully repaid, and freezes a payslip for each employee.
  */
 export async function payRun(runId: string, input: z.infer<typeof PayInputSchema>): Promise<Result> {
@@ -224,9 +235,21 @@ export async function payRun(runId: string, input: z.infer<typeof PayInputSchema
     const paidAt = new Date(`${input.paidAt}T00:00:00Z`);
     const settings = await tx.householdSettings.findUnique({ where: { id: "default" } });
 
+    const nextMonth = addMonths(run.month, 1);
     for (const line of run.lines) {
-      const installmentIds = (line.deductions as Deduction[]).filter((d) => d.kind === "ADVANCE" && d.installmentId).map((d) => d.installmentId!);
-      if (installmentIds.length) await tx.advanceInstallment.updateMany({ where: { id: { in: installmentIds }, status: "DUE" }, data: { status: "PAID", payrollLineId: line.id, paidAt } });
+      const due = await tx.advanceInstallment.findMany({ where: { month: run.month, status: "DUE", advance: { employeeId: line.employeeId, deletedAt: null } } });
+      for (const share of installmentShortfalls(due, line.deductions as Deduction[])) {
+        const installment = due.find((i) => i.id === share.id)!;
+        if (share.repaid.gt(0)) {
+          // Repaid in full, or the part the pay allowed; the installment then records exactly that.
+          await tx.advanceInstallment.update({ where: { id: share.id }, data: { status: "PAID", payrollLineId: line.id, paidAt, amount: share.repaid } });
+          if (share.carried.gt(0)) await carryToMonth(tx, installment.advanceId, nextMonth, share.carried, run.month);
+        } else {
+          // Nothing fitted in this month's pay, so the whole repayment moves on.
+          await tx.advanceInstallment.delete({ where: { id: share.id } });
+          await carryToMonth(tx, installment.advanceId, nextMonth, share.carried, run.month);
+        }
+      }
     }
     const touched = await tx.advance.findMany({ where: { deletedAt: null, status: "OPEN", employeeId: { in: run.lines.map((l) => l.employeeId) } }, include: { installments: true } });
     for (const advance of touched) {

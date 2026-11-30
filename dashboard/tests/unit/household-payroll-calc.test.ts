@@ -139,3 +139,21 @@ describe("replanRemaining", () => {
     expect(replanRemaining("2000", [due("a", "2026-01", "2000", "PAID")], new Set(), "500")).toMatchObject({ ok: false, error: expect.stringContaining("Nothing") });
   });
 });
+
+describe("advance repayments larger than the pay", () => {
+  it("takes only what the pay covers, oldest first, and says the rest moves on", () => {
+    const result = computeLine({
+      basic: "28000", allowances: [], earnings: [], unpaidDays: "0", otherDeductions: [],
+      installments: [{ id: "a", label: "Advance repayment (For Engagement)", amount: "20000" }, { id: "b", label: "Advance repayment (Marriage Advance)", amount: "28000" }],
+    });
+    expect(result.net.toFixed(2)).toBe("0.00");
+    expect(result.deductions.map((d) => [d.installmentId, d.amount])).toEqual([["a", "20000.00"], ["b", "8000.00"]]);
+    expect(result.deductions[1]!.label).toBe("Advance repayment (Marriage Advance) (part: Rs 8,000 of Rs 28,000, rest next month)");
+  });
+
+  it("leaves room for unpaid leave and typed-in deductions first", () => {
+    const result = computeLine({ basic: "30000", allowances: [], earnings: [], unpaidDays: "3", otherDeductions: [{ label: "Phone", amount: "5000" }], installments: [{ id: "a", label: "Advance", amount: "40000" }] });
+    expect(result.deductions.find((d) => d.kind === "ADVANCE")!.amount).toBe("22000.00");
+    expect(result.net.toFixed(2)).toBe("0.00");
+  });
+});

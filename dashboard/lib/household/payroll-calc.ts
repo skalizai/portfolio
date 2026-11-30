@@ -28,6 +28,19 @@ export type LineResult = {
   net: Dec;
 };
 
+const rupeesText = (amount: Dec) => `Rs ${Number(amount).toLocaleString("en-PK", { maximumFractionDigits: 2 })}`;
+
+/**
+ * How much of each of this month's installments is repaid by a line, and how much is left over to
+ * carry to next month: the part not deducted (all of it, if none was).
+ */
+export function installmentShortfalls(installments: { id: string; amount: Num }[], deductions: Deduction[]): { id: string; repaid: Dec; carried: Dec }[] {
+  return installments.map((i) => {
+    const repaid = round2(sum(deductions.filter((d) => d.kind === "ADVANCE" && d.installmentId === i.id).map((d) => d.amount)));
+    return { id: i.id, repaid, carried: round2(new D(i.amount).minus(repaid)) };
+  });
+}
+
 /** Unpaid leave is pro-rated from the basic salary: basic ÷ 30 for each unpaid day. */
 export const unpaidLeaveAmount = (basic: Num, days: Num) => round2(new D(basic).dividedBy(30).times(days));
 
@@ -38,10 +51,31 @@ export const unpaidLeaveAmount = (basic: Num, days: Num) => round2(new D(basic).
 export function computeLine(input: LineInput): LineResult {
   const gross = round2(sum([input.basic, ...input.allowances.map((a) => a.amount), ...input.earnings.map((e) => e.amount)]));
   const unpaidLeave = unpaidLeaveAmount(input.basic, input.unpaidDays);
+  const others = input.otherDeductions.filter((d) => new D(d.amount).gt(0)).map((d) => ({ kind: "OTHER" as const, label: d.label, amount: round2(d.amount).toFixed(2) }));
+
+  // Advance repayments take only what's left of the pay, oldest advance first, so pay never goes
+  // below zero. Whatever doesn't fit is carried to the next month when payroll is paid.
+  let room = gross.minus(unpaidLeave).minus(sum(others.map((d) => d.amount)));
+  const advances: Deduction[] = [];
+  for (const i of input.installments) {
+    const due = round2(i.amount);
+    if (due.lte(0)) continue;
+    const taken = room.lte(0) ? ZERO : D.min(due, room);
+    room = room.minus(taken);
+    if (taken.lte(0)) continue;
+    const carried = due.minus(taken);
+    advances.push({
+      kind: "ADVANCE",
+      label: carried.gt(0) ? `${i.label} (part: ${rupeesText(taken)} of ${rupeesText(due)}, rest next month)` : i.label,
+      amount: taken.toFixed(2),
+      installmentId: i.id,
+    });
+  }
+
   const deductions: Deduction[] = [
     ...(unpaidLeave.gt(0) ? [{ kind: "UNPAID_LEAVE" as const, label: `Unpaid leave (${new D(input.unpaidDays).toString()} ${new D(input.unpaidDays).eq(1) ? "day" : "days"})`, amount: unpaidLeave.toFixed(2) }] : []),
-    ...input.installments.filter((i) => new D(i.amount).gt(0)).map((i) => ({ kind: "ADVANCE" as const, label: i.label, amount: round2(i.amount).toFixed(2), installmentId: i.id })),
-    ...input.otherDeductions.filter((d) => new D(d.amount).gt(0)).map((d) => ({ kind: "OTHER" as const, label: d.label, amount: round2(d.amount).toFixed(2) })),
+    ...advances,
+    ...others,
   ];
   const totalDeductions = round2(sum(deductions.map((d) => d.amount)));
   return { unpaidLeave, deductions, gross, totalDeductions, net: round2(gross.minus(totalDeductions)) };
