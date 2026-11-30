@@ -9,7 +9,7 @@ const body = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jetbrains-mono" });
 
 export const metadata: Metadata = {
-  title: "Sohail · Home",
+  title: "Sohail-HQ",
   description: "A private dashboard for family, household, investments and the job search.",
   robots: { index: false, follow: false },
 };

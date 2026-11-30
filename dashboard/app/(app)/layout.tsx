@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { MainNav } from "@/components/MainNav";
 import { CommandSearch } from "@/components/shell/CommandSearch";
+import { Logo } from "@/components/shell/Logo";
 import { SecurityLink, SideNav } from "@/components/shell/SideNav";
 import { ThemeSwitch } from "@/components/shell/ThemeSwitch";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -15,8 +16,8 @@ import { maskEmail, primaryEmail } from "@/lib/security/email";
 
 function Brand() {
   return (
-    <Link href="/" className="font-display text-xl font-bold tracking-tight">
-      Sohail<span className="text-accent-text">~</span>home
+    <Link href="/">
+      <Logo className="text-xl" />
     </Link>
   );
 }

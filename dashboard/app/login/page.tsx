@@ -1,10 +1,11 @@
 import { AuthError, CredentialsSignin } from "next-auth";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Logo } from "@/components/shell/Logo";
 import { Button } from "@/components/ui/button";
 import { hasCurrentSession, signIn } from "@/lib/auth";
 
-export const metadata = { title: "Sign in · Sohail · Home" };
+export const metadata = { title: "Sign in · Sohail-HQ" };
 
 const FIELD = "mt-1 h-11 w-full rounded-xl border border-line-strong bg-bg px-3 text-txt";
 
@@ -40,11 +41,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="bg-glow flex min-h-dvh items-center justify-center px-4">
       <div className="w-full max-w-sm rounded-[2rem] border border-line bg-surface p-6 sm:p-8">
-        <p className="flex items-center gap-2 font-display text-lg font-semibold">
-          <span aria-hidden className="bg-gradient-accent size-2.5 rounded-full" />
-          <span>
-            Sohail<span className="text-accent-text">/home</span>
-          </span>
+        <p>
+          <Logo className="text-lg" />
         </p>
         <h1 className="mt-6 text-2xl font-semibold">Sign in</h1>
         <p className="mt-2 text-sm text-dim">This is a private dashboard for one account.</p>

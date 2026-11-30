@@ -5,7 +5,7 @@ import { credentialInfo } from "@/lib/security/credentials";
 import { maskEmail, primaryEmail } from "@/lib/security/email";
 import { recentActivity } from "@/lib/security/flows";
 
-export const metadata = { title: "Security · Sohail · Home" };
+export const metadata = { title: "Security · Sohail-HQ" };
 
 const timeFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Dubai" });
 
