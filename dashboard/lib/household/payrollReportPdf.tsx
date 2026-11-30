@@ -1,4 +1,4 @@
-import { Document, Font, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Font, Image, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
 import { printable } from "@/lib/apply/printable";
 import { longDate, periodLabel, rupees } from "@/lib/household/payslip";
 import type { PayrollReport, PayrollReportRow } from "@/lib/household/payrollReport";
@@ -38,8 +38,10 @@ const styles = StyleSheet.create({
   itemLabel: { flex: 1, color: dim },
   subtotal: { flexDirection: "row", justifyContent: "space-between", marginTop: 2, paddingTop: 2, borderTopWidth: 0.5, borderTopColor: rule, fontFamily: "Helvetica-Bold" },
   net: { fontFamily: "Helvetica-Bold", fontSize: 10, textAlign: "right" },
-  signatures: { flexDirection: "row", gap: 40, marginTop: 36 },
-  signature: { flex: 1, borderTopWidth: 1, borderTopColor: ink, paddingTop: 4 },
+  signatures: { flexDirection: "row", gap: 40, marginTop: 14 },
+  signArea: { height: 46, justifyContent: "flex-end", paddingBottom: 2 },
+  signImage: { maxHeight: 44, maxWidth: 180, objectFit: "contain", objectPosition: "left bottom" },
+  signature: { borderTopWidth: 1, borderTopColor: ink, paddingTop: 4 },
   footer: { position: "absolute", bottom: 20, left: 32, right: 32, fontSize: 7, color: dim },
   signHere: { marginTop: 18, borderBottomWidth: 0.75, borderBottomColor: dim },
 });
@@ -111,10 +113,19 @@ export function renderPayrollReportPdf(report: PayrollReport): Promise<Buffer> {
                 ? `Paid ${longDate(report.payment.date)} by ${report.payment.method.toLowerCase()}${report.payment.reference ? ` · ref ${printable(report.payment.reference)}` : ""}`
                 : report.status === "Preview"
                   ? "Preview, payroll not run yet"
-                  : `${report.status}, not paid yet`}
+                  : report.status === "Test run"
+                    ? "Test run, not approved or paid"
+                    : `${report.status}, not paid yet`}
             </Text>
           </View>
         </View>
+
+        {report.status === "Test run" ? (
+          <View style={styles.preview}>
+            <Text style={{ fontFamily: "Helvetica-Bold" }}>TEST RUN: not for handing out salaries</Text>
+            <Text>A practice run to check the numbers. It hasn&apos;t been approved or paid. Make it the real run in the dashboard when it&apos;s right.</Text>
+          </View>
+        ) : null}
 
         {report.status === "Preview" ? (
           <View style={styles.preview}>
@@ -179,13 +190,22 @@ export function renderPayrollReportPdf(report: PayrollReport): Promise<Buffer> {
         </Text>
 
         <View style={styles.signatures} wrap={false}>
-          <View style={styles.signature}>
-            <Text>Handed out by{report.wife ? ` ${printable(report.wife)}` : ""}</Text>
-            <Text style={styles.small}>Date:</Text>
+          <View style={{ flex: 1 }}>
+            <View style={styles.signArea} />
+            <View style={styles.signature}>
+              <Text>Handed out by{report.wife ? ` ${printable(report.wife)}` : ""}</Text>
+              <Text style={styles.small}>Date:</Text>
+            </View>
           </View>
-          <View style={styles.signature}>
-            <Text>Checked by{report.owner ? ` ${printable(report.owner)}` : ""}</Text>
-            <Text style={styles.small}>Date:</Text>
+          <View style={{ flex: 1 }}>
+            <View style={styles.signArea}>
+              {/* eslint-disable-next-line jsx-a11y/alt-text -- a PDF image has no alt text; the name is printed below it */}
+              {report.signature ? <Image src={report.signature} style={styles.signImage} /> : null}
+            </View>
+            <View style={styles.signature}>
+              <Text>Checked by{report.owner ? ` ${printable(report.owner)}` : ""}</Text>
+              <Text style={styles.small}>{report.signature ? `Signed digitally · ${longDate(report.generatedAt)}` : "Date:"}</Text>
+            </View>
           </View>
         </View>
 

@@ -3,6 +3,7 @@ import { DemoData } from "@/components/household/DemoData";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { listChannels } from "@/lib/household/bank-accounts";
 import { SettingsForm } from "@/components/household/SettingsForm";
+import { SignatureSettings } from "@/components/household/SignatureSettings";
 import { hasDemoData } from "@/lib/household/demo";
 import { getHouseholdSettings } from "@/lib/household/settings";
 
@@ -25,6 +26,16 @@ export default async function HouseholdSettingsPage() {
           }}
         />
       </div>
+
+      <section aria-labelledby="signature" className="mt-6 rounded-[1.5rem] border border-line bg-surface p-5">
+        <h2 id="signature" className="text-lg font-semibold">
+          Your signature
+        </h2>
+        <p className="mt-1 text-sm text-dim">Printed above &ldquo;Checked by&rdquo; and your name on every payroll report.</p>
+        <div className="mt-4">
+          <SignatureSettings currentFileId={settings.signatureFileId} />
+        </div>
+      </section>
 
       <section aria-labelledby="channels" className="mt-6 rounded-[1.5rem] border border-line bg-surface p-5">
         <h2 id="channels" className="text-lg font-semibold">

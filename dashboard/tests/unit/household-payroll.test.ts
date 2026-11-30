@@ -303,3 +303,52 @@ describe("payroll report preview", () => {
     expect(await db().payrollRun.count()).toBe(1);
   });
 });
+
+describe("test runs and your signature", () => {
+  // A 1x1 transparent PNG.
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
+  beforeEach(async () => {
+    await pg.exec('TRUNCATE "household"."FamilyMember", "household"."HouseholdSettings", "household"."StoredFile" CASCADE');
+  });
+
+  it("can't approve a test run until it's made the real run", async () => {
+    await addEmployee("Shazia", "35000");
+    const run = await payroll.prepareRun("2026-11", { test: true });
+    if (!run.ok) throw new Error(run.error);
+    expect(await payroll.approveRun(run.id)).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("test run") });
+
+    const { buildPayrollReport, payrollReportEmailText } = await import("@/lib/household/payrollReport");
+    const report = (await buildPayrollReport("2026-11"))!;
+    expect(report.status).toBe("Test run");
+    expect(payrollReportEmailText(report).subject).toMatch(/^TEST RUN · /);
+
+    expect(await payroll.makeRunReal(run.id)).toEqual({ ok: true });
+    expect(await payroll.makeRunReal(run.id)).toMatchObject({ ok: false, status: 409 });
+    expect((await payroll.approveRun(run.id)).ok).toBe(true);
+    expect((await buildPayrollReport("2026-11"))!.status).toBe("Approved");
+  });
+
+  it("puts your saved signature on the report", async () => {
+    const settings = await import("@/lib/household/settings");
+    const { buildPreviewReport } = await import("@/lib/household/payrollReport");
+    const { renderPayrollReportPdf } = await import("@/lib/household/payrollReportPdf");
+    await addEmployee("Shazia", "35000");
+    expect((await buildPreviewReport("2026-11")).signature).toBeNull();
+
+    expect(await settings.saveSignature(new File([new Uint8Array(PNG)], "sig.webp", { type: "image/webp" }))).toMatchObject({ ok: false });
+    const saved = await settings.saveSignature(new File([new Uint8Array(PNG)], "signature.png", { type: "image/png" }));
+    expect(saved.ok).toBe(true);
+    const report = await buildPreviewReport("2026-11");
+    expect(report.signature).toMatch(/^data:image\/png;base64,/);
+    const pdf = await renderPayrollReportPdf(report);
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+
+    // Replacing it keeps only the new file; removing it clears the report.
+    await settings.saveSignature(new File([new Uint8Array(PNG)], "signature.png", { type: "image/png" }));
+    expect(await db().storedFile.count()).toBe(1);
+    await settings.removeSignature();
+    expect(await db().storedFile.count()).toBe(0);
+    expect((await buildPreviewReport("2026-11")).signature).toBeNull();
+  });
+});

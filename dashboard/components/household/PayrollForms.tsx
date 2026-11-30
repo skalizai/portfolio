@@ -23,6 +23,7 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
   const [busy, setBusy] = useState(false);
   const [chosen, setChosen] = useState(() => new Set(employees.map((e) => e.id)));
   const [month, setMonth] = useState(defaultMonth);
+  const [test, setTest] = useState(false);
   const allChosen = chosen.size === employees.length;
   const chosenIds = employees.filter((e) => chosen.has(e.id)).map((e) => e.id);
   const previewUrl = `/api/household/payroll/report/preview?month=${encodeURIComponent(month)}&ids=${chosenIds.join(",")}`;
@@ -44,7 +45,7 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
     }
     setBusy(true);
     setMessage("Preparing…");
-    const error = await send("/api/household/payroll", "POST", { month, employeeIds: chosenIds });
+    const error = await send("/api/household/payroll", "POST", { month, employeeIds: chosenIds, test });
     setBusy(false);
     if (error) {
       setMessage(error);
@@ -96,8 +97,19 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
         )}
       </fieldset>
 
+      <label className="flex basis-full cursor-pointer items-start gap-3 rounded-xl border border-line-strong bg-bg px-3 py-3 text-sm">
+        <input type="checkbox" className="mt-0.5 size-4 accent-[var(--brand)]" checked={test} onChange={(e) => setTest(e.target.checked)} />
+        <span>
+          <span className="font-medium">Test run</span>
+          <span className="block text-dim">
+            Runs the month so you can add overtime, unpaid days and deductions and check the report, marked TEST RUN. It can&apos;t be approved or paid. Afterwards, delete it or make it the real run.
+          </span>
+        </span>
+      </label>
+
       <Button type="submit" className="h-11" disabled={busy || chosen.size === 0}>
-        Run payroll{employees.length > 0 && !allChosen ? ` for ${chosen.size}` : ""}
+        {test ? "Start test run" : "Run payroll"}
+        {employees.length > 0 && !allChosen ? ` for ${chosen.size}` : ""}
       </Button>
       {month && chosen.size > 0 ? (
         <Button asChild variant="ghost" className={`h-11 ${OUTLINE}`}>
@@ -118,7 +130,7 @@ export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: stri
   );
 }
 
-export function RunActions({ runId, status }: { runId: string; status: "DRAFT" | "APPROVED" | "PAID" }) {
+export function RunActions({ runId, status, test = false }: { runId: string; status: "DRAFT" | "APPROVED" | "PAID"; test?: boolean }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -145,7 +157,19 @@ export function RunActions({ runId, status }: { runId: string; status: "DRAFT" |
 
   return (
     <div className="space-y-3">
-      {status === "DRAFT" && (
+      {status === "DRAFT" && test && (
+        <Button
+          type="button"
+          className="h-11"
+          disabled={busy}
+          onClick={() => {
+            if (window.confirm("Make this test run the real payroll for this month? Everything in it is kept, and you can then approve it.")) void act("make-real");
+          }}
+        >
+          Make this the real run
+        </Button>
+      )}
+      {status === "DRAFT" && !test && (
         <Button type="button" className="h-11" disabled={busy} onClick={() => act("approve")}>
           Approve payroll
         </Button>

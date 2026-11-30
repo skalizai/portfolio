@@ -22,12 +22,14 @@ export type PayrollReportRow = {
 /** One month's payroll as a report to hand out salaries from, with everyone's pay, deductions and what they still owe. */
 export type PayrollReport = {
   month: string;
-  /** Preview is a month not run yet, worked out from current pay. */
-  status: "Preview" | "Draft" | "Approved" | "Paid";
+  /** Preview is a month not run yet, worked out from current pay. Test run is a practice run. */
+  status: "Preview" | "Test run" | "Draft" | "Approved" | "Paid";
   household: { name: string; address: string };
   /** You, and your wife, who hands out the cash. Empty when they aren't in Family. */
   owner: string;
   wife: string;
+  /** Your signature as a data URL, printed above "Checked by". Null when none is set up. */
+  signature: string | null;
   payment: { date: string; method: string; reference: string } | null;
   generatedAt: string;
   rows: PayrollReportRow[];
@@ -66,7 +68,7 @@ export async function buildPayrollReport(month: string, now = new Date()): Promi
 
   return {
     month,
-    status: STATUS[run.status],
+    status: run.isTest ? "Test run" : STATUS[run.status],
     ...heading,
     payment: run.status === "PAID" && run.paidAt ? { date: run.paidAt.toISOString().slice(0, 10), method: run.paidMethod, reference: run.reference } : null,
     generatedAt: now.toISOString(),
@@ -124,18 +126,23 @@ export async function buildPreviewReport(month: string, employeeIds?: string[], 
   return { month, status: "Preview", ...heading, payment: null, generatedAt: now.toISOString(), rows, totals: totalsOf(rows) };
 }
 
-/** The household, you, and your wife, for the top of a report. */
-async function reportHeading(): Promise<Pick<PayrollReport, "household" | "owner" | "wife">> {
+/** The household, you, your wife and your signature, for a report. */
+async function reportHeading(): Promise<Pick<PayrollReport, "household" | "owner" | "wife" | "signature">> {
   const [settings, family] = await Promise.all([
     db().householdSettings.findUnique({ where: { id: "default" } }),
     db().familyMember.findMany({ where: { deletedAt: null, relationship: { in: ["SELF", "WIFE"] } }, select: { fullName: true, relationship: true }, orderBy: { createdAt: "asc" } }),
   ]);
+  const file = settings?.signatureFileId ? await db().storedFile.findUnique({ where: { id: settings.signatureFileId }, select: { mimeType: true, data: true } }) : null;
   return {
     household: { name: settings?.employerName ?? "", address: settings?.address ?? "" },
     owner: family.find((m) => m.relationship === "SELF")?.fullName ?? "",
     wife: family.find((m) => m.relationship === "WIFE")?.fullName ?? "",
+    // The PDF library reads PNG and JPEG only, which is all a signature can be saved as.
+    signature: file && SIGNATURE_TYPES.includes(file.mimeType) ? `data:${file.mimeType};base64,${Buffer.from(file.data).toString("base64")}` : null,
   };
 }
+
+export const SIGNATURE_TYPES = ["image/png", "image/jpeg"];
 
 /** What each employee still owes on advances, before this month's repayment. */
 async function owedByEmployee(employeeIds: string[]): Promise<Map<string, Dec>> {
@@ -193,7 +200,7 @@ export function payrollReportEmailText(report: PayrollReport): { subject: string
   });
   const handedOutBy = report.wife ? `\nCash to be handed out by ${report.wife}.` : "";
   return {
-    subject: `Payroll report · ${period} · ${rupees(report.totals.net)} net to pay`,
+    subject: `${report.status === "Test run" ? "TEST RUN · " : ""}Payroll report · ${period} · ${rupees(report.totals.net)} net to pay`,
     text: [
       `Payroll report for ${period} (${report.status}).${handedOutBy}`,
       "",

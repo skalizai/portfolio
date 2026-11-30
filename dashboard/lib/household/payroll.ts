@@ -109,9 +109,10 @@ export async function listPayableEmployees() {
 /**
  * Starts a month's payroll at each employee's current basic and allowances, with that month's advance
  * repayments already deducted. One run per month. It covers everyone active or on leave, or only
- * `employeeIds` when given; `demo` limits it to the demo staff.
+ * `employeeIds` when given; `demo` limits it to the demo staff. A `test` run can be checked and
+ * changed like any draft, but can't be approved or paid until it's made the real run.
  */
-export async function prepareRun(month: string, options: { demo?: boolean; employeeIds?: string[] } = {}): Promise<Result<{ id: string }>> {
+export async function prepareRun(month: string, options: { demo?: boolean; employeeIds?: string[]; test?: boolean } = {}): Promise<Result<{ id: string }>> {
   if (!isMonth(month)) return { ok: false, error: "Choose a month.", status: 400 };
   if (options.employeeIds && options.employeeIds.length === 0) return { ok: false, error: "Choose at least one employee.", status: 400 };
   const existing = await db().payrollRun.findUnique({ where: { month }, select: { id: true } });
@@ -128,10 +129,10 @@ export async function prepareRun(month: string, options: { demo?: boolean; emplo
 
   try {
     return await db().$transaction(async (tx) => {
-      const run = await tx.payrollRun.create({ data: { month, isDemo: options.demo ?? false } });
+      const run = await tx.payrollRun.create({ data: { month, isDemo: options.demo ?? false, isTest: options.test ?? false } });
       for (const employee of employees) await addEmployeeLine(tx, run.id, employee);
       await recomputeTotals(tx, run.id);
-      await audit(tx, { entity: "PayrollRun", entityId: run.id, action: "create", after: { month, employees: employees.length } });
+      await audit(tx, { entity: "PayrollRun", entityId: run.id, action: "create", after: { month, employees: employees.length, test: options.test ?? false } });
       return { ok: true as const, id: run.id };
     });
   } catch {
@@ -201,6 +202,7 @@ export async function approveRun(runId: string): Promise<Result> {
     const run = await tx.payrollRun.findUnique({ where: { id: runId }, include: { lines: { include: { employee: { select: { fullName: true } } } } } });
     if (!run) return { ok: false as const, error: "That payroll doesn't exist.", status: 404 };
     if (run.status !== "DRAFT") return { ok: false as const, error: "Only a draft can be approved.", status: 409 };
+    if (run.isTest) return { ok: false as const, error: "This is a test run. Make it the real run first, then approve it.", status: 409 };
     if (!run.lines.length) return { ok: false as const, error: "Add at least one employee before approving.", status: 400 };
     const negative = run.lines.find((l) => l.net.lt(0));
     if (negative) return { ok: false as const, error: `${negative.employee.fullName}'s deductions are more than their pay. Please adjust them first.`, status: 400 };
@@ -305,4 +307,16 @@ export async function getRun(month: string) {
 
 export async function listRuns() {
   return db().payrollRun.findMany({ orderBy: { month: "desc" }, include: { _count: { select: { lines: true } } } });
+}
+
+/** Turns a test run into the month's real payroll, keeping everything in it, so it can be approved. */
+export async function makeRunReal(runId: string): Promise<Result> {
+  return db().$transaction(async (tx) => {
+    const run = await tx.payrollRun.findUnique({ where: { id: runId }, select: { isTest: true } });
+    if (!run) return { ok: false as const, error: "That payroll doesn't exist.", status: 404 };
+    if (!run.isTest) return { ok: false as const, error: "This is already the real payroll.", status: 409 };
+    await tx.payrollRun.update({ where: { id: runId }, data: { isTest: false } });
+    await audit(tx, { entity: "PayrollRun", entityId: runId, action: "make-real", before: { isTest: true }, after: { isTest: false } });
+    return { ok: true as const };
+  });
 }

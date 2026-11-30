@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { requireApiSession } from "@/lib/auth";
-import { addLine, approveRun, PayInputSchema, payRun, reopenRun } from "@/lib/household/payroll";
+import { addLine, approveRun, makeRunReal, PayInputSchema, payRun, reopenRun } from "@/lib/household/payroll";
 
 type Context = { params: Promise<{ runId: string; action: string }> };
 
-/** Approve, pay, reopen, or add an employee to a run. */
+/** Approve, pay, reopen, make a test run the real one, or add an employee to a run. */
 export async function POST(request: Request, { params }: Context) {
   const denied = await requireApiSession();
   if (denied) return denied;
@@ -13,6 +13,7 @@ export async function POST(request: Request, { params }: Context) {
   const body = await request.json().catch(() => ({}));
   let result;
   if (action === "approve") result = await approveRun(runId);
+  else if (action === "make-real") result = await makeRunReal(runId);
   else if (action === "pay") {
     const input = PayInputSchema.safeParse(body);
     if (!input.success) return Response.json({ error: input.error.issues[0]?.message ?? "Please check the payment details" }, { status: 400 });

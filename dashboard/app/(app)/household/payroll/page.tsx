@@ -78,7 +78,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
                         {monthFormat.format(new Date(`${r.month}-01T00:00:00Z`))}
                       </Link>
                     </th>
-                    <td className="py-2 pr-3">{STATUS_LABELS[r.status]}</td>
+                    <td className="py-2 pr-3">{r.isTest ? "Test run" : STATUS_LABELS[r.status]}</td>
                     <td className="py-2 pr-3 text-right font-mono">{r._count.lines}</td>
                     <td className="py-2 pr-3 text-right font-mono">{formatPkr(r.totalGross)}</td>
                     <td className="py-2 pr-3 text-right font-mono">{formatPkr(r.totalDeductions)}</td>

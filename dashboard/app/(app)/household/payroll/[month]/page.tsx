@@ -54,7 +54,7 @@ export default async function PayrollMonthPage({ params }: { params: Promise<{ m
         <div>
           <h1 className="text-3xl font-semibold">Payroll · {title}</h1>
           <p className="mt-2 flex flex-wrap items-center gap-2 text-dim">
-            <span className="rounded-full border border-line-strong px-3 py-0.5 text-sm text-txt">{STATUS[run.status]}</span>
+            <span className="rounded-full border border-line-strong px-3 py-0.5 text-sm text-txt">{run.isTest ? "Test run" : STATUS[run.status]}</span>
             {locked && (
               <span className="inline-flex items-center gap-1 text-sm">
                 <Lock aria-hidden className="size-4" /> Locked
@@ -83,6 +83,12 @@ export default async function PayrollMonthPage({ params }: { params: Promise<{ m
         </div>
       </div>
 
+      {run.isTest && (
+        <p role="status" className="mt-6 rounded-xl border border-dashed border-line-strong bg-bg/60 px-4 py-3 text-sm">
+          <strong>This is a test run.</strong> Add overtime, unpaid days and deductions below, and check the report, which is marked TEST RUN. It can&apos;t be approved or paid, and no payslips are made. When it&apos;s right, make it the real run; or delete it and start again.
+        </p>
+      )}
+
       <dl className="mt-6 grid grid-cols-3 gap-3">
         {[
           ["Gross", run.totalGross],
@@ -98,10 +104,12 @@ export default async function PayrollMonthPage({ params }: { params: Promise<{ m
 
       <section aria-labelledby="actions" className="mt-6 rounded-[1.5rem] border border-line bg-surface p-5">
         <h2 id="actions" className="text-lg font-semibold">
-          {run.status === "DRAFT" ? "When everything's right" : run.status === "APPROVED" ? "Record the payment" : "Paid"}
+          {run.isTest ? "When the test looks right" : run.status === "DRAFT" ? "When everything's right" : run.status === "APPROVED" ? "Record the payment" : "Paid"}
         </h2>
         <p className="mt-1 text-sm text-dim">
-          {run.status === "DRAFT"
+          {run.isTest
+            ? "Making it the real run keeps everything in it, so you can then approve and pay it. Deleting it leaves the month free to run again; advance repayments stay due."
+            : run.status === "DRAFT"
             ? "Approving locks this month. You can reopen it later if needed; that's logged. Or delete this draft to start the month again."
             : run.status === "APPROVED"
               ? "Marking it paid also records this month's advance repayments and creates the payslips."
@@ -109,11 +117,11 @@ export default async function PayrollMonthPage({ params }: { params: Promise<{ m
           {run.status !== "DRAFT" && " To delete this payroll, reopen it first."}
         </p>
         <div className="mt-4">
-          <RunActions runId={run.id} status={run.status} />
+          <RunActions runId={run.id} status={run.status} test={run.isTest} />
         </div>
         {run.status === "DRAFT" && (
           <div className="mt-4 border-t border-line pt-4">
-            <RemoveButton path={`/api/household/payroll/${run.id}`} verb="Delete" label="this draft payroll" question="Delete this draft payroll? Any changes made to it are lost; advance repayments stay due." then="/household/payroll" />
+            <RemoveButton path={`/api/household/payroll/${run.id}`} verb="Delete" label={run.isTest ? "this test run" : "this draft payroll"} question={`Delete this ${run.isTest ? "test run" : "draft payroll"}? Any changes made to it are lost; advance repayments stay due.`} then="/household/payroll" />
           </div>
         )}
       </section>

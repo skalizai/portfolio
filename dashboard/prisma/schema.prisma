@@ -446,6 +446,8 @@ model HouseholdSettings {
   employerName      String   @default("My household")
   address           String   @default("")
   logoFileId        String?
+  /// Your signature, drawn or uploaded, printed above "Checked by" on payroll reports.
+  signatureFileId   String?
   baseCurrency      String   @default("AED")
   secondaryCurrency String   @default("PKR")
   /// PKR per 1 AED, used to pre-fill a transfer. You enter the actual rate on each transfer.
@@ -577,6 +579,8 @@ model PayrollRun {
   totalDeductions Decimal       @default(0) @db.Decimal(18, 2)
   totalNet        Decimal       @default(0) @db.Decimal(18, 2)
   isDemo          Boolean       @default(false)
+  /// A practice run to check the numbers and the report. It can't be approved or paid until it's made the real run.
+  isTest          Boolean       @default(false)
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
   lines           PayrollLine[]
