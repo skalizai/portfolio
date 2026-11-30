@@ -196,7 +196,7 @@ export function renderPayrollReportPdf(report: PayrollReport): Promise<Buffer> {
             <View style={styles.signArea} />
             <View style={styles.signature}>
               <Text>Handed out by{report.wife ? ` ${printable(report.wife)}` : ""}</Text>
-              <Text style={styles.small}>Date:</Text>
+              <Text style={styles.small}>Date: {signedFormat.format(new Date(report.generatedAt))}</Text>
             </View>
           </View>
           <View style={{ flex: 1 }}>
