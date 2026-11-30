@@ -56,6 +56,21 @@ describe("payroll runs", () => {
     expect(prepared.totalNet.toFixed(2)).toBe("76000.00");
   });
 
+  it("runs only for the chosen staff when some are picked", async () => {
+    const shazia = await addEmployee("Shazia", "35000");
+    await addEmployee("Aslam", "40000");
+    expect((await payroll.listPayableEmployees()).map((e) => e.fullName)).toEqual(["Aslam", "Shazia"]);
+
+    expect(await payroll.prepareRun("2026-11", { employeeIds: [] })).toMatchObject({ ok: false, status: 400, error: "Choose at least one employee." });
+    expect(await payroll.prepareRun("2026-11", { employeeIds: [shazia.id, "missing"] })).toMatchObject({ ok: false, status: 400 });
+    expect(await payroll.getRun("2026-11")).toBeNull();
+
+    expect((await payroll.prepareRun("2026-11", { employeeIds: [shazia.id] })).ok).toBe(true);
+    const run = (await payroll.getRun("2026-11"))!;
+    expect(run.lines.map((l) => l.employee.fullName)).toEqual(["Shazia"]);
+    expect(run.totalNet.toFixed(2)).toBe("38000.00");
+  });
+
   it("allows only one run per month", async () => {
     await addEmployee("Shazia", "35000");
     expect((await payroll.prepareRun("2026-11")).ok).toBe(true);

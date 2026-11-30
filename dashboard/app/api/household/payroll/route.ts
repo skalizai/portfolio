@@ -8,13 +8,13 @@ export async function GET() {
   return Response.json(await listRuns());
 }
 
-/** Starts a month's payroll. A month that already has one is refused. */
+/** Starts a month's payroll, for everyone payable or only the chosen staff. A month that already has one is refused. */
 export async function POST(request: Request) {
   const denied = await requireApiSession();
   if (denied) return denied;
 
-  const body = z.object({ month: z.string() }).safeParse(await request.json().catch(() => null));
+  const body = z.object({ month: z.string(), employeeIds: z.array(z.string().min(1)).max(500).optional() }).safeParse(await request.json().catch(() => null));
   if (!body.success) return Response.json({ error: "Choose a month." }, { status: 400 });
-  const result = await prepareRun(body.data.month);
+  const result = await prepareRun(body.data.month, { employeeIds: body.data.employeeIds });
   return result.ok ? Response.json({ id: result.id, month: body.data.month }, { status: 201 }) : Response.json({ error: result.error }, { status: result.status });
 }

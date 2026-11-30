@@ -4,14 +4,15 @@ import { RunPayrollForm } from "@/components/household/PayrollForms";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { Button } from "@/components/ui/button";
 import { formatPkr, isMonth, monthOf } from "@/lib/household/money";
-import { listRuns } from "@/lib/household/payroll";
+import { listPayableEmployees, listRuns } from "@/lib/household/payroll";
 
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const STATUS_LABELS = { DRAFT: "Draft", APPROVED: "Approved", PAID: "Paid" } as const;
 
 export default async function PayrollPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
-  const runs = await listRuns();
+  const [runs, payable] = await Promise.all([listRuns(), listPayableEmployees()]);
+  const employees = payable.map((e) => ({ id: e.id, fullName: e.fullName, role: e.role, onLeave: e.status === "ON_LEAVE", basic: formatPkr(e.basicSalary) }));
   const thisMonth = monthOf(new Date());
   const asked = (await searchParams).month;
   // Sent here for a month that hasn't been run yet, such as from "November payroll isn't prepared yet".
@@ -42,9 +43,9 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
             {monthFormat.format(new Date(`${pending}-01T00:00:00Z`))} hasn&apos;t been prepared yet. Press Run payroll to create it.
           </p>
         )}
-        <p className="mt-1 text-sm text-dim">Every active employee is filled in with their basic and allowances, and that month&apos;s advance repayments are deducted.</p>
+        <p className="mt-1 text-sm text-dim">Tick who to pay this month. Each one is filled in with their basic and allowances, and that month&apos;s advance repayments are deducted.</p>
         <div className="mt-4">
-          <RunPayrollForm defaultMonth={pending ?? (runs.some((r) => r.month === thisMonth) ? "" : thisMonth)} />
+          <RunPayrollForm defaultMonth={pending ?? (runs.some((r) => r.month === thisMonth) ? "" : thisMonth)} employees={employees} />
         </div>
       </section>
 

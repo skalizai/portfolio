@@ -95,20 +95,40 @@ async function addEmployeeLine(tx: Tx, runId: string, employee: { id: string; ba
   return line;
 }
 
+const PAYABLE = { deletedAt: null, status: { in: ["ACTIVE", "ON_LEAVE"] } } satisfies Prisma.EmployeeWhereInput;
+
+/** Staff who can be included in a new month's payroll: everyone active or on leave. */
+export async function listPayableEmployees() {
+  return db().employee.findMany({
+    where: PAYABLE,
+    select: { id: true, fullName: true, role: true, status: true, basicSalary: true },
+    orderBy: { fullName: "asc" },
+  });
+}
+
 /**
- * Starts a month's payroll with every active employee (and anyone on leave), at their current basic
- * and allowances, with that month's advance repayments already deducted. One run per month.
+ * Starts a month's payroll at each employee's current basic and allowances, with that month's advance
+ * repayments already deducted. One run per month. It covers everyone active or on leave, or only
+ * `employeeIds` when given; `demo` limits it to the demo staff.
  */
-/** Starts a month's payroll for everyone active or on leave. `demo` limits it to the demo staff. */
-export async function prepareRun(month: string, options: { demo?: boolean } = {}): Promise<Result<{ id: string }>> {
+export async function prepareRun(month: string, options: { demo?: boolean; employeeIds?: string[] } = {}): Promise<Result<{ id: string }>> {
   if (!isMonth(month)) return { ok: false, error: "Choose a month.", status: 400 };
+  if (options.employeeIds && options.employeeIds.length === 0) return { ok: false, error: "Choose at least one employee.", status: 400 };
   const existing = await db().payrollRun.findUnique({ where: { month }, select: { id: true } });
   if (existing) return { ok: false, error: `Payroll for ${month} already exists. Open it to make changes.`, status: 409 };
+
+  const employees = await db().employee.findMany({
+    where: { ...PAYABLE, ...(options.demo ? { isDemo: true } : {}), ...(options.employeeIds ? { id: { in: options.employeeIds } } : {}) },
+    include: { allowances: true },
+    orderBy: { fullName: "asc" },
+  });
+  if (options.employeeIds && employees.length !== new Set(options.employeeIds).size) {
+    return { ok: false, error: "Some of the chosen staff have left or were removed. Reload the page and choose again.", status: 400 };
+  }
 
   try {
     return await db().$transaction(async (tx) => {
       const run = await tx.payrollRun.create({ data: { month, isDemo: options.demo ?? false } });
-      const employees = await tx.employee.findMany({ where: { deletedAt: null, status: { in: ["ACTIVE", "ON_LEAVE"] }, ...(options.demo ? { isDemo: true } : {}) }, include: { allowances: true }, orderBy: { fullName: "asc" } });
       for (const employee of employees) await addEmployeeLine(tx, run.id, employee);
       await recomputeTotals(tx, run.id);
       await audit(tx, { entity: "PayrollRun", entityId: run.id, action: "create", after: { month, employees: employees.length } });

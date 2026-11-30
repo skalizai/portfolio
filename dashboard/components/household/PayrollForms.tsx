@@ -15,17 +15,35 @@ async function send(path: string, method: string, body?: unknown): Promise<strin
   return data?.error ?? "Couldn't save that. Please try again.";
 }
 
-export function RunPayrollForm({ defaultMonth }: { defaultMonth: string }) {
+export type PayableEmployee = { id: string; fullName: string; role: string; onLeave: boolean; basic: string };
+
+export function RunPayrollForm({ defaultMonth, employees }: { defaultMonth: string; employees: PayableEmployee[] }) {
   const router = useRouter();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [chosen, setChosen] = useState(() => new Set(employees.map((e) => e.id)));
+  const allChosen = chosen.size === employees.length;
+
+  function toggle(id: string) {
+    setChosen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const month = String(new FormData(event.currentTarget).get("month") ?? "");
+    if (chosen.size === 0) {
+      setMessage("Choose at least one employee.");
+      return;
+    }
     setBusy(true);
     setMessage("Preparing…");
-    const error = await send("/api/household/payroll", "POST", { month });
+    const employeeIds = employees.filter((e) => chosen.has(e.id)).map((e) => e.id);
+    const error = await send("/api/household/payroll", "POST", { month, employeeIds });
     setBusy(false);
     if (error) {
       setMessage(error);
@@ -41,8 +59,44 @@ export function RunPayrollForm({ defaultMonth }: { defaultMonth: string }) {
         Month
         <input className={FIELD} type="month" name="month" required defaultValue={defaultMonth} />
       </label>
-      <Button type="submit" className="h-11" disabled={busy}>
-        Run payroll
+
+      <fieldset className="basis-full">
+        <legend className="text-sm">Employees</legend>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-dim">
+            {chosen.size} of {employees.length} chosen
+          </p>
+          {employees.length > 1 && (
+            <Button type="button" variant="ghost" className="h-9 px-3 text-sm" onClick={() => setChosen(allChosen ? new Set() : new Set(employees.map((e) => e.id)))}>
+              {allChosen ? "Clear all" : "Choose all"}
+            </Button>
+          )}
+        </div>
+        {employees.length ? (
+          <ul className="mt-2 divide-y divide-line rounded-xl border border-line-strong bg-bg">
+            {employees.map((employee) => (
+              <li key={employee.id}>
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                  <input type="checkbox" className="size-4 accent-[var(--brand)]" checked={chosen.has(employee.id)} onChange={() => toggle(employee.id)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="font-medium">{employee.fullName}</span>
+                    <span className="text-dim">
+                      {employee.role ? ` · ${employee.role}` : ""}
+                      {employee.onLeave ? " · On leave" : ""}
+                    </span>
+                  </span>
+                  <span className="font-mono text-dim">{employee.basic}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-dim">There are no active staff to pay. Add an employee first.</p>
+        )}
+      </fieldset>
+
+      <Button type="submit" className="h-11" disabled={busy || chosen.size === 0}>
+        Run payroll{employees.length > 0 && !allChosen ? ` for ${chosen.size}` : ""}
       </Button>
       <p role="status" className="basis-full text-sm">
         {message}
