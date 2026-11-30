@@ -157,3 +157,20 @@ describe("advance repayments larger than the pay", () => {
     expect(result.net.toFixed(2)).toBe("0.00");
   });
 });
+
+describe("sending payslips by WhatsApp", () => {
+  it("turns Pakistani and international numbers into WhatsApp's digits-only form", async () => {
+    const { whatsappNumber, whatsappLink, payslipMessage } = await import("@/lib/household/whatsapp");
+    expect(whatsappNumber("0300-1234567")).toBe("923001234567");
+    expect(whatsappNumber("3001234567")).toBe("923001234567");
+    expect(whatsappNumber("+92 300 1234567")).toBe("923001234567");
+    expect(whatsappNumber("0092 300 1234567")).toBe("923001234567");
+    expect(whatsappNumber("+971 50 123 4567")).toBe("971501234567");
+    expect(whatsappNumber("")).toBeNull();
+    expect(whatsappNumber("12345")).toBeNull();
+    const text = payslipMessage({ name: "Iqbal", period: "November 2026", net: "Rs 17,000" });
+    expect(text).toBe("Assalam o Alaikum Iqbal, your payslip for November 2026 is attached. Net pay: Rs 17,000.");
+    expect(whatsappLink("923001234567", "Hi & bye")).toBe("https://wa.me/923001234567?text=Hi%20%26%20bye");
+    expect(whatsappLink(null, "Hi")).toBe("https://wa.me/?text=Hi");
+  });
+});

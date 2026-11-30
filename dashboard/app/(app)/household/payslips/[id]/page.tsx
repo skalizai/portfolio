@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { PrintButton } from "@/components/household/PrintButton";
 import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db";
-import { hasCnic, longDate, PAYSLIP_TEXT, type PayslipSnapshot, payslipNumber, periodLabel, rupees } from "@/lib/household/payslip";
+import { hasCnic, longDate, PAYSLIP_TEXT, payslipFilename, type PayslipSnapshot, payslipNumber, periodLabel, rupees } from "@/lib/household/payslip";
+import { payslipMessage, whatsappNumber } from "@/lib/household/whatsapp";
+import { WhatsAppPayslip } from "@/components/household/WhatsAppPayslip";
 
 function Amounts({ title, rows, total, totalLabel, empty }: { title: string; rows: { label: string; amount: string }[]; total: string; totalLabel: string; empty: string }) {
   return (
@@ -32,7 +34,7 @@ function Amounts({ title, rows, total, totalLabel, empty }: { title: string; row
 
 /** A payslip laid out for the screen and for printing; the menus are hidden when printed. */
 export default async function PayslipPage({ params }: { params: Promise<{ id: string }> }) {
-  const payslip = await db().payslip.findUnique({ where: { id: (await params).id } });
+  const payslip = await db().payslip.findUnique({ where: { id: (await params).id }, include: { employee: { select: { phone: true } } } });
   if (!payslip) notFound();
   const s = payslip.snapshot as PayslipSnapshot;
   const t = PAYSLIP_TEXT.en;
@@ -50,6 +52,14 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
               <FileText aria-hidden className="size-4" /> Download PDF
             </a>
           </Button>
+          <WhatsAppPayslip
+            payslipId={payslip.id}
+            filename={payslipFilename(s)}
+            number={whatsappNumber(payslip.employee.phone)}
+            message={payslipMessage({ name: s.employee.name, period: periodLabel(s.month), net: rupees(s.net) })}
+            label={`${s.employee.name}'s payslip`}
+            size="md"
+          />
         </div>
       </div>
 

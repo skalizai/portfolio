@@ -4,7 +4,9 @@ import { Button } from "@/components/ui/button";
 import { db } from "@/lib/db";
 import { listEmployees } from "@/lib/household/employees";
 import { formatPkr } from "@/lib/household/money";
-import { type PayslipSnapshot, periodLabel } from "@/lib/household/payslip";
+import { type PayslipSnapshot, payslipFilename, periodLabel, rupees } from "@/lib/household/payslip";
+import { payslipMessage, whatsappNumber } from "@/lib/household/whatsapp";
+import { WhatsAppPayslip } from "@/components/household/WhatsAppPayslip";
 
 const FIELD = "h-11 w-full rounded-xl border border-line-strong bg-bg px-3 text-sm text-txt";
 
@@ -13,7 +15,7 @@ export default async function PayslipsPage({ searchParams }: { searchParams: Pro
   const employees = await listEmployees();
   const payslips = await db().payslip.findMany({
     where: { ...(employeeId ? { employeeId } : {}), ...(month ? { run: { month } } : {}) },
-    include: { run: { select: { month: true } } },
+    include: { run: { select: { month: true } }, employee: { select: { phone: true } } },
     orderBy: [{ run: { month: "desc" } }, { employee: { fullName: "asc" } }],
   });
   const months = [...new Set(payslips.map((p) => p.run.month))];
@@ -21,7 +23,7 @@ export default async function PayslipsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <h1 className="text-3xl font-semibold">Payslips</h1>
-      <p className="mt-2 text-dim">One for each employee, made when a month&apos;s payroll is marked paid. Open one to print it, or download PDFs.</p>
+      <p className="mt-2 text-dim">One for each employee, made when a month&apos;s payroll is marked paid. Open one to print it, download PDFs, or send one by WhatsApp.</p>
 
       <form role="search" aria-label="Filter payslips" className="mt-6 grid gap-3 sm:grid-cols-[1fr_12rem_auto]">
         <label className="block text-sm">
@@ -82,6 +84,13 @@ export default async function PayslipsPage({ searchParams }: { searchParams: Pro
                               <FileText aria-hidden className="size-4" /> PDF <span className="sr-only">of {s.employee.name}&apos;s payslip for {periodLabel(m)}</span>
                             </a>
                           </Button>
+                          <WhatsAppPayslip
+                            payslipId={p.id}
+                            filename={payslipFilename(s)}
+                            number={whatsappNumber(p.employee.phone)}
+                            message={payslipMessage({ name: s.employee.name, period: periodLabel(m), net: rupees(s.net) })}
+                            label={`${s.employee.name}'s payslip for ${periodLabel(m)}`}
+                          />
                         </div>
                       </li>
                     );
