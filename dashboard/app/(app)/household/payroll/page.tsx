@@ -3,7 +3,7 @@ import Link from "next/link";
 import { RunPayrollForm } from "@/components/household/PayrollForms";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { Button } from "@/components/ui/button";
-import { formatPkr, isMonth, monthOf } from "@/lib/household/money";
+import { addMonths, formatPkr, isMonth, monthOf } from "@/lib/household/money";
 import { listPayableEmployees, listRuns } from "@/lib/household/payroll";
 
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -13,7 +13,10 @@ const STATUS_LABELS = { DRAFT: "Draft", APPROVED: "Approved", PAID: "Paid" } as 
 export default async function PayrollPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const [runs, payable] = await Promise.all([listRuns(), listPayableEmployees()]);
   const employees = payable.map((e) => ({ id: e.id, fullName: e.fullName, role: e.role, onLeave: e.status === "ON_LEAVE", basic: formatPkr(e.basicSalary) }));
-  const thisMonth = monthOf(new Date());
+  // The first month from now that has no payroll yet, so the form starts on the one still to run.
+  const taken = new Set(runs.map((r) => r.month));
+  let nextMonth = monthOf(new Date());
+  for (let i = 0; i < 36 && taken.has(nextMonth); i++) nextMonth = addMonths(nextMonth, 1);
   const asked = (await searchParams).month;
   // Sent here for a month that hasn't been run yet, such as from "November payroll isn't prepared yet".
   const pending = asked && isMonth(asked) && !runs.some((r) => r.month === asked) ? asked : null;
@@ -45,7 +48,8 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         )}
         <p className="mt-1 text-sm text-dim">Tick who to pay this month. Each one is filled in with their basic and allowances, and that month&apos;s advance repayments are deducted.</p>
         <div className="mt-4">
-          <RunPayrollForm defaultMonth={pending ?? (runs.some((r) => r.month === thisMonth) ? "" : thisMonth)} employees={employees} />
+          {/* Keyed on the month, so the form starts afresh when a run is added or deleted. */}
+          <RunPayrollForm key={pending ?? nextMonth} defaultMonth={pending ?? nextMonth} employees={employees} />
         </div>
       </section>
 
