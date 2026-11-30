@@ -2,7 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import { fallbackParams, llmModel } from "@/lib/llm";
-import { ProfileSchema, type Profile } from "@/lib/profile/schema";
+import { ProfileSchema, splitLocation, type Profile } from "@/lib/profile/schema";
 
 /** Only what a CV can state. Target titles and preferences stay as you set them. */
 const CvFactsSchema = z.object({
@@ -11,6 +11,13 @@ const CvFactsSchema = z.object({
   location: z.string(),
   yearsExperience: z.number(),
   currentRole: z.string(),
+  employer: z.object({
+    company: z.string(),
+    jobTitle: z.string(),
+    startDate: z.string(),
+    city: z.string(),
+    country: z.string(),
+  }),
   contact: z.object({
     email: z.string(),
     phone: z.string(),
@@ -32,6 +39,8 @@ Use only facts stated in the CV. If the CV doesn't state something, return an em
 
 - yearsExperience: the total the CV states. If it states none, calculate it from the employment dates.
 - currentRole: the role marked as current, with employer, start date and project.
+- location: where the person lives, as "City, Country".
+- employer: the company the person is employed by in the current role (not a client they're placed with), the job title there, the start date as written (for example "Mar 2026"), and the city and country of that office.
 - contact.phone: as written in the CV.
 - coreSkills, modules, industries: reuse the spelling from the existing profile when an item means the same thing, so that spelling differences don't appear as changes.
 - certifications: exact certification names.
@@ -79,6 +88,7 @@ export async function extractProfile(
     ...current,
     ...response.parsed_output,
     yearsExperience: Math.round(response.parsed_output.yearsExperience),
+    residence: splitLocation(response.parsed_output.location),
     targetTitles: current.targetTitles,
     preferences: current.preferences,
   });

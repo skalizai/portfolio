@@ -9,6 +9,11 @@ export const ProfileSchema = z.object({
   location: text,
   yearsExperience: z.number().int().min(0).max(80),
   currentRole: text,
+  /** Where you live. location is kept in step with it as "City, Country", for applications. */
+  residence: z.object({ city: text, country: text }).default({ city: "", country: "" }),
+  employer: z
+    .object({ company: text, jobTitle: text, startDate: text, city: text, country: text })
+    .default({ company: "", jobTitle: "", startDate: "", city: "", country: "" }),
   contact: z.object({
     email: text,
     phone: text,
@@ -40,6 +45,8 @@ export const EMPTY_PROFILE: Profile = {
   location: "",
   yearsExperience: 0,
   currentRole: "",
+  residence: { city: "", country: "" },
+  employer: { company: "", jobTitle: "", startDate: "", city: "", country: "" },
   contact: { email: "", phone: "", linkedinUrl: "", portfolioUrl: "" },
   coreSkills: [],
   modules: [],
@@ -57,3 +64,17 @@ export const EMPTY_PROFILE: Profile = {
     visaSponsorshipLocations: [],
   },
 };
+
+/** "Dubai, UAE" → { city: "Dubai", country: "UAE" }. The part after the last comma is the country. */
+export function splitLocation(location: string): Profile["residence"] {
+  const parts = location
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const country = parts.length > 1 ? (parts.pop() ?? "") : "";
+  return { city: parts.join(", "), country };
+}
+
+export function joinLocation({ city, country }: Profile["residence"]): string {
+  return [city.trim(), country.trim()].filter(Boolean).join(", ");
+}

@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { Prisma } from "@/lib/generated/prisma/client";
-import { EMPTY_PROFILE, ProfileSchema, type Profile } from "@/lib/profile/schema";
+import { EMPTY_PROFILE, ProfileSchema, splitLocation, type Profile } from "@/lib/profile/schema";
 
 export type StoredProfile = { profile: Profile; cvText: string | null; updatedAt: Date };
 
@@ -13,6 +13,9 @@ export async function getProfile(): Promise<StoredProfile | null> {
   const profile = ProfileSchema.parse({
     ...EMPTY_PROFILE,
     ...saved,
+    // Profiles saved before city and country were separate only have location.
+    residence: saved.residence ?? splitLocation(saved.location ?? ""),
+    employer: { ...EMPTY_PROFILE.employer, ...saved.employer },
     contact: { ...EMPTY_PROFILE.contact, ...saved.contact },
     preferences: { ...EMPTY_PROFILE.preferences, ...saved.preferences },
   });

@@ -1,4 +1,4 @@
-import type { Profile } from "@/lib/profile/schema";
+import { splitLocation, type Profile } from "@/lib/profile/schema";
 
 /** Fields a CV can change. Target titles and preferences are your choices, so a CV never touches them. */
 const SCALARS = [
@@ -15,6 +15,14 @@ const CONTACT = [
   ["phone", "Phone"],
   ["linkedinUrl", "LinkedIn URL"],
   ["portfolioUrl", "Portfolio URL"],
+] as const;
+
+const EMPLOYER = [
+  ["company", "Employer"],
+  ["jobTitle", "Job title"],
+  ["startDate", "Started"],
+  ["city", "Work city"],
+  ["country", "Work country"],
 ] as const;
 
 const LISTS = [
@@ -66,6 +74,15 @@ export function diffProfiles(current: Profile, proposed: Profile): Change[] {
     }
   }
 
+  for (const [key, label] of EMPLOYER) {
+    const before = current.employer[key];
+    const after = proposed.employer[key];
+    // Likewise, a CV that doesn't say where you work shouldn't erase it.
+    if (after && before !== after) {
+      changes.push({ id: `employer.${key}`, kind: "field", label, before, after, recommended: true });
+    }
+  }
+
   for (const [field, label] of LISTS) {
     const added = missingFrom(proposed[field], current[field]);
     const removed = missingFrom(current[field], proposed[field]);
@@ -95,10 +112,16 @@ export function applyChanges(current: Profile, proposed: Profile, changes: Chang
     } else if (change.id.startsWith("contact.")) {
       const key = change.id.slice("contact.".length) as keyof Profile["contact"];
       next.contact[key] = proposed.contact[key];
+    } else if (change.id.startsWith("employer.")) {
+      const key = change.id.slice("employer.".length) as keyof Profile["employer"];
+      next.employer[key] = proposed.employer[key];
+    } else if (change.id === "location") {
+      next.location = proposed.location;
+      next.residence = splitLocation(proposed.location);
     } else if (change.id === "yearsExperience") {
       next.yearsExperience = proposed.yearsExperience;
     } else {
-      const key = change.id as "name" | "headline" | "location" | "currentRole" | "leadership";
+      const key = change.id as "name" | "headline" | "currentRole" | "leadership";
       next[key] = proposed[key];
     }
   }

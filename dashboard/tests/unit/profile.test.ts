@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CvExtractionError, extractProfile, type CvFacts, type ExtractionCall } from "@/lib/cv/extractProfile";
 import { applyChanges, diffProfiles } from "@/lib/profile/diff";
-import { EMPTY_PROFILE, ProfileSchema, type Profile } from "@/lib/profile/schema";
+import { EMPTY_PROFILE, joinLocation, ProfileSchema, splitLocation, type Profile } from "@/lib/profile/schema";
 
 const current: Profile = {
   ...EMPTY_PROFILE,
@@ -19,6 +19,7 @@ const facts: CvFacts = {
   location: "Dubai",
   yearsExperience: 20.4,
   currentRole: "Architect",
+  employer: { company: "Acme Consulting", jobTitle: "Architect", startDate: "Mar 2026", city: "Dubai", country: "UAE" },
   contact: { email: "a@example.com", phone: "123", linkedinUrl: "https://linkedin.example", portfolioUrl: "" },
   coreSkills: ["sap cpi", "ABAP"],
   modules: [],
@@ -82,6 +83,22 @@ describe("diffProfiles", () => {
     expect(changes.map((c) => c.id)).toEqual(["contact.linkedinUrl"]);
   });
 
+  it("offers a new employer but doesn't erase one the CV leaves out", () => {
+    const withEmployer: Profile = { ...current, employer: { ...current.employer, company: "Old Co", city: "Dubai" } };
+    const changes = diffProfiles(withEmployer, {
+      ...withEmployer,
+      employer: { ...withEmployer.employer, company: "New Co", city: "" },
+    });
+    expect(changes.map((c) => c.id)).toEqual(["employer.company"]);
+    expect(applyChanges(withEmployer, { ...withEmployer, employer: { ...withEmployer.employer, company: "New Co" } }, changes, new Set(["employer.company"])).employer).toMatchObject({ company: "New Co", city: "Dubai" });
+  });
+
+  it("keeps city and country in step when a new location is applied", () => {
+    const changes = diffProfiles(current, { ...current, location: "Riyadh, Saudi Arabia" });
+    const result = applyChanges(current, { ...current, location: "Riyadh, Saudi Arabia" }, changes, new Set(["location"]));
+    expect(result.residence).toEqual({ city: "Riyadh", country: "Saudi Arabia" });
+  });
+
   it("reports nothing for an identical profile", () => {
     expect(diffProfiles(current, structuredClone(current))).toEqual([]);
   });
@@ -119,7 +136,32 @@ describe("applyChanges", () => {
   });
 });
 
+describe("splitLocation and joinLocation", () => {
+  it.each([
+    ["Dubai, UAE", { city: "Dubai", country: "UAE" }],
+    ["Abu Dhabi", { city: "Abu Dhabi", country: "" }],
+    ["Al Barsha, Dubai, UAE", { city: "Al Barsha, Dubai", country: "UAE" }],
+    ["", { city: "", country: "" }],
+  ])("splits %j", (location, residence) => {
+    expect(splitLocation(location)).toEqual(residence);
+  });
+
+  it("joins only the parts that are filled in", () => {
+    expect(joinLocation({ city: "Dubai", country: "UAE" })).toBe("Dubai, UAE");
+    expect(joinLocation({ city: "", country: "UAE" })).toBe("UAE");
+  });
+});
+
 describe("ProfileSchema", () => {
+  it("fills in employer and residence for profiles saved before they existed", () => {
+    const older: Partial<Profile> = structuredClone(current);
+    delete older.employer;
+    delete older.residence;
+    const parsed = ProfileSchema.parse(older);
+    expect(parsed.employer.company).toBe("");
+    expect(parsed.residence).toEqual({ city: "", country: "" });
+  });
+
   it("requires a name and rejects negative experience", () => {
     expect(ProfileSchema.safeParse(EMPTY_PROFILE).success).toBe(false);
     expect(ProfileSchema.safeParse({ ...current, yearsExperience: -1 }).success).toBe(false);

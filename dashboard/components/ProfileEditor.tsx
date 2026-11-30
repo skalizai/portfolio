@@ -4,7 +4,7 @@ import { useState, type ChangeEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { CV_FILE_TYPES, readCv } from "@/lib/cv/readCv";
 import { applyChanges, type Change } from "@/lib/profile/diff";
-import type { Profile } from "@/lib/profile/schema";
+import { joinLocation, type Profile } from "@/lib/profile/schema";
 
 const FIELD = "mt-1 w-full rounded-md border border-line-strong bg-bg px-3 py-2 text-sm text-txt";
 const MAX_CV_BYTES = 25 * 1024 * 1024;
@@ -90,7 +90,14 @@ export function ProfileEditor({ initial }: { initial: Profile }) {
 
   const set = (patch: Partial<Profile>) => setProfile((p) => ({ ...p, ...patch }));
   const setContact = (patch: Partial<Profile["contact"]>) => setProfile((p) => ({ ...p, contact: { ...p.contact, ...patch } }));
-  const setPrefs = (patch: Partial<Profile["preferences"]>) =>
+  const setEmployer = (patch: Partial<Profile["employer"]>) =>
+    setProfile((p) => ({ ...p, employer: { ...p.employer, ...patch } }));
+  const setResidence = (patch: Partial<Profile["residence"]>) =>
+    setProfile((p) => {
+      const residence = { ...p.residence, ...patch };
+      return { ...p, residence, location: joinLocation(residence) };
+    });
+  const setPrefs =(patch: Partial<Profile["preferences"]>) =>
     setProfile((p) => ({ ...p, preferences: { ...p.preferences, ...patch } }));
 
   async function save(next: Profile, cvText?: string) {
@@ -217,7 +224,6 @@ export function ProfileEditor({ initial }: { initial: Profile }) {
         <Section title="About you">
           <Text label="Name" value={profile.name} onChange={(name) => set({ name })} />
           <Text label="Headline" value={profile.headline} onChange={(headline) => set({ headline })} />
-          <Text label="Location" value={profile.location} onChange={(location) => set({ location })} />
           <Text
             label="Years of experience"
             type="number"
@@ -226,6 +232,19 @@ export function ProfileEditor({ initial }: { initial: Profile }) {
           />
           <Text label="Current role" value={profile.currentRole} onChange={(currentRole) => set({ currentRole })} />
           <Text label="Leadership" value={profile.leadership} onChange={(leadership) => set({ leadership })} />
+        </Section>
+
+        <Section title="Current employer">
+          <Text label="Company" value={profile.employer.company} onChange={(company) => setEmployer({ company })} />
+          <Text label="Job title" value={profile.employer.jobTitle} onChange={(jobTitle) => setEmployer({ jobTitle })} />
+          <Text label="Started (for example Mar 2026)" value={profile.employer.startDate} onChange={(startDate) => setEmployer({ startDate })} />
+          <Text label="Office city" value={profile.employer.city} onChange={(city) => setEmployer({ city })} />
+          <Text label="Office country" value={profile.employer.country} onChange={(country) => setEmployer({ country })} />
+        </Section>
+
+        <Section title="Where you live">
+          <Text label="City" value={profile.residence.city} onChange={(city) => setResidence({ city })} />
+          <Text label="Country" value={profile.residence.country} onChange={(country) => setResidence({ country })} />
         </Section>
 
         <Section title="Contact details">
