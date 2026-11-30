@@ -1,7 +1,7 @@
-import { ArrowLeft, Download, Lock } from "lucide-react";
+import { ArrowLeft, Download, FileText, Lock } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { AddLineForm, PayrollLineEditor, RunActions } from "@/components/household/PayrollForms";
+import { AddLineForm, EmailReportButton, PayrollLineEditor, RunActions } from "@/components/household/PayrollForms";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { Button } from "@/components/ui/button";
 import { listEmployees } from "@/lib/household/employees";
@@ -68,11 +68,19 @@ export default async function PayrollMonthPage({ params }: { params: Promise<{ m
             )}
           </p>
         </div>
-        <Button asChild variant="ghost" className="h-11 border border-line-strong">
-          <a href={`/api/household/payroll/export?month=${month}`}>
-            <Download aria-hidden className="size-4" /> Export to Excel
-          </a>
-        </Button>
+        <div className="flex flex-wrap items-start gap-2">
+          <Button asChild className="h-11">
+            <a href={`/api/household/payroll/report?month=${month}&download`} download>
+              <FileText aria-hidden className="size-4" /> Download PDF report
+            </a>
+          </Button>
+          <EmailReportButton month={month} />
+          <Button asChild variant="ghost" className="h-11 border border-line-strong">
+            <a href={`/api/household/payroll/export?month=${month}`}>
+              <Download aria-hidden className="size-4" /> Export to Excel
+            </a>
+          </Button>
+        </div>
       </div>
 
       <dl className="mt-6 grid grid-cols-3 gap-3">

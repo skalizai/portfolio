@@ -208,3 +208,67 @@ describe("changing an advance's monthly amount", () => {
     expect(await advances.changeMonthlyAmount(created.id, "5000", "2026-11")).toMatchObject({ ok: false, status: 400 });
   });
 });
+
+describe("payroll report", () => {
+  beforeEach(async () => {
+    await pg.exec('TRUNCATE "household"."FamilyMember" CASCADE');
+    process.env.AUTH_ALLOWED_EMAIL = "owner@example.com";
+  });
+
+  async function prepared() {
+    await db().familyMember.create({ data: { fullName: "Sohail Test", relationship: "SELF" } });
+    await db().familyMember.create({ data: { fullName: "Wife Test", relationship: "WIFE" } });
+    const shazia = await addEmployee("Shazia", "35000");
+    await addEmployee("Aslam", "40000");
+    await advances.createAdvance({ employeeId: shazia.id, date: "2026-11-05", amount: "20000", reason: "Medical", plan: "FIXED_MONTHLY", perMonth: "5000" });
+    const run = await payroll.prepareRun("2026-11");
+    if (!run.ok) throw new Error(run.error);
+    return run.id;
+  }
+
+  it("names you and your wife, lists every deduction, and shows what's still owed after this month", async () => {
+    const report = await import("@/lib/household/payrollReport");
+    await prepared();
+    const draft = (await report.buildPayrollReport("2026-11"))!;
+    expect(draft).toMatchObject({ owner: "Sohail Test", wife: "Wife Test", status: "Draft" });
+    const shazia = draft.rows.find((r) => r.name === "Shazia")!;
+    expect(shazia.deductions).toEqual([{ label: "Advance repayment (Medical)", amount: "5000.00" }]);
+    expect(shazia).toMatchObject({ net: "33000.00", advancePending: "15000.00", paidBy: "Cash" });
+    expect(draft.rows.find((r) => r.name === "Aslam")!.advancePending).toBe("0.00");
+    expect(draft.totals).toMatchObject({ net: "76000.00", cash: "76000.00", advancePending: "15000.00" });
+    expect(await report.buildPayrollReport("2026-10")).toBeNull();
+  });
+
+  it("doesn't take this month's repayment off twice once payroll is paid", async () => {
+    const report = await import("@/lib/household/payrollReport");
+    const runId = await prepared();
+    await payroll.approveRun(runId);
+    await payroll.payRun(runId, { paidAt: "2026-11-28", method: "Cash", reference: "" });
+    const paid = (await report.buildPayrollReport("2026-11"))!;
+    expect(paid.status).toBe("Paid");
+    expect(paid.payment).toMatchObject({ date: "2026-11-28", method: "Cash" });
+    expect(paid.rows.find((r) => r.name === "Shazia")!.advancePending).toBe("15000.00");
+  });
+
+  it("renders a PDF and emails it to your sign-in address", async () => {
+    const report = await import("@/lib/household/payrollReport");
+    const { renderPayrollReportPdf } = await import("@/lib/household/payrollReportPdf");
+    await prepared();
+    const pdf = await renderPayrollReportPdf((await report.buildPayrollReport("2026-11"))!);
+    expect(pdf.subarray(0, 5).toString()).toBe("%PDF-");
+
+    const sent: import("@/lib/household/payrollReport").ReportEmail[] = [];
+    const result = await report.emailPayrollReport("2026-11", async (email) => {
+      sent.push(email);
+      return true;
+    });
+    expect(result).toEqual({ ok: true, to: "owner@example.com" });
+    expect(sent[0]!.attachment.filename).toBe("Payroll report 2026-11.pdf");
+    expect(sent[0]!.subject).toContain("November 2026");
+    expect(sent[0]!.text).toContain("Cash to be handed out by Wife Test.");
+    expect(sent[0]!.text).toContain("advance still pending Rs 15,000");
+
+    expect(await report.emailPayrollReport("2026-11", null)).toMatchObject({ ok: false, status: 503 });
+    expect(await report.emailPayrollReport("2026-11", async () => false)).toMatchObject({ ok: false, status: 502 });
+  });
+});

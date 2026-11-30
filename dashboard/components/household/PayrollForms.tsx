@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Mail, Plus, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
@@ -333,5 +333,35 @@ export function AddLineForm({ runId, employees }: { runId: string; employees: { 
         </p>
       )}
     </form>
+  );
+}
+
+/** Emails this month's payroll report, with the PDF attached, to the address you sign in with. */
+export function EmailReportButton({ month }: { month: string }) {
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function sendReport() {
+    setBusy(true);
+    setMessage("Sending…");
+    const response = await fetch("/api/household/payroll/report/email", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ month }),
+    }).catch(() => null);
+    const data = await response?.json().catch(() => null);
+    setBusy(false);
+    setMessage(response?.ok ? `Report sent to ${data?.to ?? "your email"}.` : (data?.error ?? "Couldn't send the report. Please try again."));
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <Button type="button" variant="ghost" className={`h-11 ${OUTLINE}`} onClick={sendReport} disabled={busy}>
+        <Mail aria-hidden className="size-4" /> Email report
+      </Button>
+      <p role="status" className="text-sm text-dim">
+        {message}
+      </p>
+    </div>
   );
 }
