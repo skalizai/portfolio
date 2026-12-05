@@ -869,3 +869,41 @@ model TransferChannel {
 
   @@schema("household")
 }
+
+/// Money you've lent to someone, such as a friend or relative, and what they've paid back.
+model Loan {
+  id           String          @id @default(cuid())
+  /// Who owes it, as you'd write their name.
+  borrower     String
+  phone        String          @default("")
+  currency     String          @default("PKR")
+  amount       Decimal         @db.Decimal(18, 2)
+  lentOn       DateTime        @db.Date
+  /// When they said they'd pay it back, if they did.
+  dueOn        DateTime?       @db.Date
+  reason       String          @default("")
+  notes        String          @default("")
+  /// A photo of a receipt, note or agreement.
+  fileId       String?
+  /// Set when you decide not to collect what's left, so it stops counting as owed.
+  writtenOffAt DateTime?
+  deletedAt    DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  repayments   LoanRepayment[]
+
+  @@schema("household")
+}
+
+model LoanRepayment {
+  id        String   @id @default(cuid())
+  loanId    String
+  loan      Loan     @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  paidOn    DateTime @db.Date
+  amount    Decimal  @db.Decimal(18, 2)
+  note      String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([loanId])
+  @@schema("household")
+}

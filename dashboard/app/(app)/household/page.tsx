@@ -3,6 +3,7 @@ import { ExpiryAlerts } from "@/components/household/ExpiryAlerts";
 import { OutflowChart, ShareBar } from "@/components/household/HouseholdCharts";
 import { Button } from "@/components/ui/button";
 import { addMonths, formatAed, formatPkr, isMonth, monthOf } from "@/lib/household/money";
+import { listLoans, owedTotals } from "@/lib/household/loans";
 import { getOverview } from "@/lib/household/overview";
 
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -23,7 +24,8 @@ function Kpi({ label, value, detail }: { label: string; value: string; detail?: 
 export default async function HouseholdOverviewPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const requested = (await searchParams).month;
   const month = requested && isMonth(requested) ? requested : monthOf(new Date());
-  const o = await getOverview(month);
+  const [o, loans] = await Promise.all([getOverview(month), listLoans()]);
+  const owed = owedTotals(loans);
   const k = o.kpis;
   const rate = `${o.rate.toString()} PKR/AED`;
 
@@ -61,6 +63,7 @@ export default async function HouseholdOverviewPage({ searchParams }: { searchPa
         <Kpi label="Other expenses" value={formatAed(k.spentMonth)} />
         <Kpi label="Total outflow" value={formatAed(k.outflowMonth)} detail="Payroll, transfers with fees, and expenses" />
         <Kpi label="Advances outstanding" value={formatPkr(k.outstanding)} detail="Still to be repaid, today" />
+        <Kpi label="Owed to you" value={formatPkr(owed.pkr)} detail={`${owed.aed.gt(0) ? `+ ${formatAed(owed.aed)} · ` : ""}${owed.people} ${owed.people === 1 ? "person" : "people"}, today`} />
         <Kpi label={`Total outflow, ${o.year} to date`} value={formatAed(k.outflowYtd)} />
         <Kpi label={`Sent home, ${o.year} to date`} value={formatAed(k.sentYtd.aed)} detail={`${formatPkr(k.sentYtd.pkr)} received`} />
       </dl>
