@@ -76,6 +76,38 @@ describe("money owed to you", () => {
     expect(loans.loanBalance(loan, loan.repayments).outstanding.toFixed(2)).toBe("40000.00");
   });
 
+  it("marks a loan paid off with a final payment, lets go of the rest, and can undo that", async () => {
+    const { id } = await lend();
+    await loans.addRepayment(id, { paidOn: "2026-11-01", amount: "10000", note: "" });
+    expect(await loans.payOffLoan(id, { paidOn: "2026-12-01", amount: "50000", note: "" })).toMatchObject({ ok: false, status: 400 });
+    expect(await loans.payOffLoan(id, { paidOn: "2026-12-01", amount: "35000", note: "settled" })).toEqual({ ok: true });
+    let loan = (await loans.getLoan(id))!;
+    let balance = loans.loanBalance(loan, loan.repayments);
+    expect(balance.status).toBe("PAID_OFF");
+    expect(balance.repaid.toFixed(2)).toBe("45000.00");
+    expect(balance.letGo.toFixed(2)).toBe("5000.00");
+    expect(balance.outstanding.toFixed(2)).toBe("0.00");
+    expect(loans.owedTotals(await loans.listLoans()).pkr.toFixed(2)).toBe("0.00");
+    expect(await loans.addRepayment(id, { paidOn: "2026-12-02", amount: "100", note: "" })).toMatchObject({ ok: false, status: 409 });
+    expect(await loans.writeOffLoan(id)).toMatchObject({ ok: false, status: 409 });
+
+    expect(await loans.undoPayOff(id)).toEqual({ ok: true });
+    loan = (await loans.getLoan(id))!;
+    balance = loans.loanBalance(loan, loan.repayments);
+    expect(balance.status).toBe("OPEN");
+    expect(balance.outstanding.toFixed(2)).toBe("40000.00");
+
+    // Paying off in full, then removing that final payment, reopens it too.
+    await loans.payOffLoan(id, { paidOn: "2026-12-01", amount: "40000", note: "" });
+    loan = (await loans.getLoan(id))!;
+    expect(loans.loanBalance(loan, loan.repayments).status).toBe("REPAID");
+    const final = loan.repayments.find((r) => r.payoff)!;
+    expect(await loans.removeRepayment(final.id)).toEqual({ ok: true });
+    loan = (await loans.getLoan(id))!;
+    expect(loan.paidOffAt).toBeNull();
+    expect(loans.loanBalance(loan, loan.repayments).status).toBe("OPEN");
+  });
+
   it("won't lower the amount below what's been repaid, and logs every change", async () => {
     const { id } = await lend();
     const repayment = await loans.addRepayment(id, { paidOn: "2026-11-01", amount: "20000", note: "" });

@@ -887,6 +887,8 @@ model Loan {
   fileId       String?
   /// Set when you decide not to collect what's left, so it stops counting as owed.
   writtenOffAt DateTime?
+  /// Set when they settle it with a final payment, even if that was less than what was left.
+  paidOffAt    DateTime?
   deletedAt    DateTime?
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
@@ -902,6 +904,8 @@ model LoanRepayment {
   paidOn    DateTime @db.Date
   amount    Decimal  @db.Decimal(18, 2)
   note      String   @default("")
+  /// The final payment recorded when the loan was marked paid off.
+  payoff    Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([loanId])

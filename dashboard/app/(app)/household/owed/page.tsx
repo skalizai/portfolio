@@ -1,15 +1,25 @@
 import { MessageCircle, Paperclip, Pencil } from "lucide-react";
 import Link from "next/link";
-import { LoanForm, RepaymentForm, WriteOffButton } from "@/components/household/LoanForms";
+import { LoanForm, PayOffForm, RepaymentForm, WriteOffButton } from "@/components/household/LoanForms";
 import { RemoveButton } from "@/components/household/RemoveButton";
 import { Button } from "@/components/ui/button";
 import { isOverdue, listLoans, loanBalance, owedTotals } from "@/lib/household/loans";
-import { type Dec, formatAed, formatPkr, ZERO } from "@/lib/household/money";
+import { type Dec, formatAed, formatPkr, sum, ZERO } from "@/lib/household/money";
 import { whatsappLink, whatsappNumber } from "@/lib/household/whatsapp";
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const money = (currency: string, amount: Dec) => (currency === "AED" ? formatAed(amount) : formatPkr(amount));
-const STATUS = { OPEN: "Owed", REPAID: "Repaid", WRITTEN_OFF: "Written off" } as const;
+const STATUS = { OPEN: "Owed", REPAID: "Paid off", PAID_OFF: "Paid off", WRITTEN_OFF: "Written off" } as const;
+const isPaidOff = (status: string) => status === "REPAID" || status === "PAID_OFF";
+
+/** "Rs 50,000 + AED 1,000": a total per currency, for rows that may mix both. */
+function inEachCurrency(rows: { loan: { currency: string }; amount: Dec }[]) {
+  return (["PKR", "AED"] as const)
+    .map((c) => ({ c, total: sum(rows.filter((r) => r.loan.currency === c).map((r) => r.amount)) }))
+    .filter(({ total }) => total.gt(0))
+    .map(({ c, total }) => money(c, total))
+    .join(" + ");
+}
 
 export default async function MoneyOwedPage() {
   const loans = await listLoans();
@@ -18,7 +28,10 @@ export default async function MoneyOwedPage() {
     return { loan, balance, overdue: isOverdue(loan, balance.status) };
   });
   const open = rows.filter((r) => r.balance.status === "OPEN").sort((a, b) => Number(b.overdue) - Number(a.overdue));
-  const settled = rows.filter((r) => r.balance.status !== "OPEN");
+  const paidOff = rows.filter((r) => isPaidOff(r.balance.status));
+  const writtenOff = rows.filter((r) => r.balance.status === "WRITTEN_OFF");
+  const paidOffTotal = inEachCurrency(paidOff.map((r) => ({ loan: r.loan, amount: r.balance.repaid })));
+  const writtenOffTotal = inEachCurrency(writtenOff.map((r) => ({ loan: r.loan, amount: r.balance.writtenOff })));
   const totals = owedTotals(loans);
 
   // What each person still owes, across all their loans, in each currency.
@@ -93,13 +106,32 @@ export default async function MoneyOwedPage() {
         )}
       </section>
 
-      {settled.length > 0 && (
-        <section aria-labelledby="settled-loans" className="mt-6">
-          <h2 id="settled-loans" className="text-lg font-semibold">
-            Repaid or written off
+      {paidOff.length > 0 && (
+        <section aria-labelledby="paid-off-loans" className="mt-6">
+          <h2 id="paid-off-loans" className="text-lg font-semibold">
+            Paid off
           </h2>
+          <p className="text-sm text-dim">
+            {paidOffTotal} paid back across {paidOff.length} {paidOff.length === 1 ? "loan" : "loans"}.
+          </p>
           <ul className="mt-3 space-y-3">
-            {settled.map(({ loan, balance }) => (
+            {paidOff.map(({ loan, balance }) => (
+              <LoanCard key={loan.id} loan={loan} balance={balance} overdue={false} />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {writtenOff.length > 0 && (
+        <section aria-labelledby="written-off-loans" className="mt-6">
+          <h2 id="written-off-loans" className="text-lg font-semibold">
+            Written off
+          </h2>
+          <p className="text-sm text-dim">
+            {writtenOffTotal} written off across {writtenOff.length} {writtenOff.length === 1 ? "loan" : "loans"}.
+          </p>
+          <ul className="mt-3 space-y-3">
+            {writtenOff.map(({ loan, balance }) => (
               <LoanCard key={loan.id} loan={loan} balance={balance} overdue={false} />
             ))}
           </ul>
@@ -114,6 +146,7 @@ type LoanRow = Awaited<ReturnType<typeof listLoans>>[number];
 function LoanCard({ loan, balance, overdue }: { loan: LoanRow; balance: ReturnType<typeof loanBalance>; overdue: boolean }) {
   const percent = balance.total.gt(0) ? Math.min(100, Math.round(Number(balance.repaid.dividedBy(balance.total).times(100)))) : 0;
   const number = whatsappNumber(loan.phone);
+  const settledOn = [...loan.repayments].reverse().find((r) => r.payoff)?.paidOn ?? loan.repayments.at(-1)?.paidOn;
   const reminder = `Assalam o Alaikum ${loan.borrower}, a gentle reminder about the ${money(loan.currency, balance.total)} from ${dateFormat.format(loan.lentOn)}${loan.reason ? ` (${loan.reason})` : ""}. ${money(loan.currency, balance.outstanding)} is still to be returned.`;
 
   return (
@@ -130,8 +163,13 @@ function LoanCard({ loan, balance, overdue }: { loan: LoanRow; balance: ReturnTy
           {loan.notes && <p className="mt-1 text-sm break-words">{loan.notes}</p>}
         </div>
         <p className="text-right">
-          <span className="block font-mono text-xl font-semibold">{money(loan.currency, balance.status === "WRITTEN_OFF" ? balance.writtenOff : balance.outstanding)}</span>
-          <span className="text-sm text-dim">{balance.status === "OPEN" ? "still owed" : balance.status === "REPAID" ? "all repaid" : "written off"}</span>
+          <span className="block font-mono text-xl font-semibold">
+            {money(loan.currency, balance.status === "WRITTEN_OFF" ? balance.writtenOff : isPaidOff(balance.status) ? balance.repaid : balance.outstanding)}
+          </span>
+          <span className="block text-sm text-dim">
+            {balance.status === "OPEN" ? "still owed" : balance.status === "WRITTEN_OFF" ? "written off" : `paid off${settledOn ? ` on ${dateFormat.format(settledOn)}` : ""}`}
+          </span>
+          {balance.letGo.gt(0) && <span className="block text-sm text-dim">{money(loan.currency, balance.letGo)} let go when settled</span>}
         </p>
       </div>
 
@@ -152,11 +190,12 @@ function LoanCard({ loan, balance, overdue }: { loan: LoanRow; balance: ReturnTy
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
                 <span>
                   {dateFormat.format(r.paidOn)}
+                  {r.payoff ? <span className="text-dim"> · final payment (paid off)</span> : null}
                   {r.note ? <span className="text-dim"> · {r.note}</span> : null}
                 </span>
                 <span className="flex items-center gap-2">
                   <span className="font-mono">{money(loan.currency, r.amount)}</span>
-                  <RemoveButton path={`/api/household/loans/repayments/${r.id}`} label={`the ${dateFormat.format(r.paidOn)} repayment`} question={`Remove the repayment of ${money(loan.currency, r.amount)} on ${dateFormat.format(r.paidOn)}? What's owed goes back up by that much.`} />
+                  <RemoveButton path={`/api/household/loans/repayments/${r.id}`} label={`the ${dateFormat.format(r.paidOn)} repayment`} question={`Remove the repayment of ${money(loan.currency, r.amount)} on ${dateFormat.format(r.paidOn)}? What's owed goes back up by that much${r.payoff ? " and the loan is no longer paid off" : ""}.`} />
                 </span>
               </li>
             ))}
@@ -190,7 +229,10 @@ function LoanCard({ loan, balance, overdue }: { loan: LoanRow; balance: ReturnTy
             <Pencil aria-hidden className="size-4" /> Edit <span className="sr-only">{loan.borrower}&apos;s record</span>
           </Link>
         </Button>
-        {balance.status !== "REPAID" && <WriteOffButton loanId={loan.id} writtenOff={balance.status === "WRITTEN_OFF"} borrower={loan.borrower} />}
+        {(balance.status === "OPEN" || loan.paidOffAt) && (
+          <PayOffForm loanId={loan.id} outstanding={balance.outstanding.toFixed(2)} currency={loan.currency} borrower={loan.borrower} paidOff={Boolean(loan.paidOffAt)} />
+        )}
+        {(balance.status === "OPEN" || balance.status === "WRITTEN_OFF") && <WriteOffButton loanId={loan.id} writtenOff={balance.status === "WRITTEN_OFF"} borrower={loan.borrower} />}
         <RemoveButton path={`/api/household/loans/${loan.id}`} label={`${loan.borrower}'s record`} verb="Delete" question={`Delete this record of ${money(loan.currency, balance.total)} lent to ${loan.borrower}? Use this only for a mistake; to stop collecting, write it off instead.`} />
       </div>
     </li>

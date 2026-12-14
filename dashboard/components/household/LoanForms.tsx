@@ -192,3 +192,108 @@ export function WriteOffButton({ loanId, writtenOff, borrower }: { loanId: strin
     </span>
   );
 }
+
+/**
+ * Settles a loan: records the final amount they paid and closes it, even when you agreed to take
+ * less than what was left. Once paid off, it offers to undo that instead.
+ */
+export function PayOffForm({ loanId, outstanding, currency, borrower, paidOff }: { loanId: string; outstanding: string; currency: string; borrower: string; paidOff: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState(outstanding);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const today = new Date().toISOString().slice(0, 10);
+  const short = Number(outstanding) - Number(amount);
+  const letGo = Number.isFinite(short) && short > 0 && Number(amount) > 0 ? short : 0;
+
+  async function send(body: object) {
+    setBusy(true);
+    setMessage("Saving…");
+    const response = await fetch(`/api/household/loans/${loanId}/pay-off`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    setBusy(false);
+    if (!response?.ok) {
+      setMessage(await errorOf(response));
+      return;
+    }
+    setMessage("");
+    setOpen(false);
+    router.refresh();
+  }
+
+  if (paidOff) {
+    return (
+      <span className="inline-flex flex-col items-start gap-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={OUTLINE}
+          disabled={busy}
+          onClick={() => window.confirm(`Undo paid off for ${borrower}? The final payment is removed and the loan counts as owed again.`) && send({ undo: true })}
+        >
+          Undo paid off
+        </Button>
+        {message && (
+          <span role="status" className="text-xs">
+            {message}
+          </span>
+        )}
+      </span>
+    );
+  }
+
+  if (!open) {
+    return (
+      <Button type="button" variant="ghost" size="sm" className={OUTLINE} onClick={() => setOpen(true)} aria-expanded={false}>
+        Paid off
+      </Button>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send(Object.fromEntries(new FormData(event.currentTarget).entries()));
+      }}
+      aria-label={`Mark ${borrower}'s loan as paid off`}
+      className="w-full rounded-xl border border-line-strong p-3"
+    >
+      <p className="text-sm font-medium">Mark as paid off</p>
+      <p className="text-sm text-dim">Enter what {borrower} paid to settle it. If it&apos;s less than the {currency} {outstanding} still owed, the rest stops counting as owed.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-[10rem_10rem_1fr] sm:items-end">
+        <label className="block text-sm">
+          Amount paid off ({currency})
+          <input className={FIELD} name="amount" required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <label className="block text-sm">
+          On
+          <input className={FIELD} type="date" name="paidOn" required defaultValue={today} />
+        </label>
+        <label className="block text-sm">
+          Note <span className="text-dim">(optional)</span>
+          <input className={FIELD} name="note" maxLength={200} placeholder="e.g. settled in cash" />
+        </label>
+      </div>
+      {letGo > 0 && (
+        <p className="mt-2 text-sm">
+          {currency} {letGo.toLocaleString("en-US", { maximumFractionDigits: 2 })} will be let go.
+        </p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button type="submit" size="sm" disabled={busy}>
+          Save as paid off
+        </Button>
+        <Button type="button" variant="ghost" size="sm" className={OUTLINE} onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        {message && (
+          <p role="status" className="text-sm">
+            {message}
+          </p>
+        )}
+      </div>
+    </form>
+  );
+}
